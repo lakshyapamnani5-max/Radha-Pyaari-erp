@@ -22,6 +22,7 @@ import { MobileDeposits } from '../components/mobile/MobileDeposits';
 import { MobileLoans } from '../components/mobile/MobileLoans';
 import { MobileProfile } from '../components/mobile/MobileProfile';
 import { BrandLogo } from '../components/common/BrandLogo';
+import { PWAInstallButton } from '../components/common/PWAInstallButton';
 import { formatDate, formatINR } from '../services/format';
 import { AccountStatus } from '../types';
 
@@ -287,7 +288,8 @@ export const MobileBankingApp: React.FC = () => {
                   );
                 })}
               </div>
-              <div className="p-3 border-t border-[#E5DCC7]">
+              <div className="p-3 border-t border-[#E5DCC7] space-y-2">
+                <PWAInstallButton variant="full" />
                 <button
                   type="button"
                   onClick={handleLogout}

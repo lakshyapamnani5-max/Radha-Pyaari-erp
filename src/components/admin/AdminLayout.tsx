@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { BrandLogo } from '../common/BrandLogo';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 import { useNavigate } from 'react-router-dom';
 
 export type AdminSection =
@@ -369,6 +370,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-4 shrink-0">
+            <PWAInstallButton variant="compact" />
             <span className="hidden md:inline-flex items-center gap-1.5 text-xs text-[#5C6B7C] whitespace-nowrap">
               <Calendar className="w-3.5 h-3.5 text-[#B99A55]" />
               {todayLabel}

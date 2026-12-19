@@ -12,6 +12,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { BrandLogo } from '../components/common/BrandLogo';
 import { Modal } from '../components/common/Modal';
+import { PWAInstallButton } from '../components/common/PWAInstallButton';
 import {
   GoldOrnamentDivider,
   LoginBuildingWatermark,
@@ -257,6 +258,10 @@ export const LoginPage: React.FC = () => {
               <Fingerprint className="w-7 h-7 text-[#112C48]" strokeWidth={1.6} />
               <span>Login with Biometrics</span>
             </button>
+
+            <div className="mt-4">
+              <PWAInstallButton variant="compact" />
+            </div>
           </div>
 
           {/* Heritage Building Watermark */}

@@ -7,6 +7,7 @@ import { AdminPortal } from './pages/AdminPortal';
 import { MobileBankingApp } from './pages/MobileBankingApp';
 import { ProtectedRoute } from './components/common/ProtectedRoute';
 import { ToastContainer } from './components/common/ToastContainer';
+import { OfflineIndicator } from './components/common/PWAInstallButton';
 
 const RootRedirect: React.FC = () => {
   const { session } = useApp();
@@ -44,6 +45,7 @@ export default function App() {
           <Route path="/" element={<RootRedirect />} />
           <Route path="*" element={<RootRedirect />} />
         </Routes>
+        <OfflineIndicator />
         <ToastContainer />
       </BrowserRouter>
     </AppProvider>
