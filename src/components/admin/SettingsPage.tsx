@@ -1,0 +1,305 @@
+import React, { useRef, useState } from 'react';
+import { Download, Upload, RotateCcw, Save, ShieldAlert } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { ConfirmDialog } from '../common/Modal';
+
+export const SettingsPage: React.FC = () => {
+  const { db, updateSettings, exportBackupJSON, restoreBackupJSON, resetDemoData, notify } =
+    useApp();
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const [form, setForm] = useState({
+    societyName: db.settings.societyName,
+    branchAddress: db.settings.branchAddress,
+    contactPhone: db.settings.contactPhone,
+    contactEmail: db.settings.contactEmail,
+    registrationNo: db.settings.registrationNo,
+    savingsInterestRate: String(db.settings.savingsInterestRate),
+    mdInterestRate: String(db.settings.mdInterestRate),
+    rdInterestRate: String(db.settings.rdInterestRate),
+    rdPenaltyPerMissedMonth: String(db.settings.rdPenaltyPerMissedMonth),
+  });
+
+  const [schemes, setSchemes] = useState(db.settings.fdSchemes);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateSettings({
+      societyName: form.societyName.trim(),
+      branchAddress: form.branchAddress.trim(),
+      contactPhone: form.contactPhone.trim(),
+      contactEmail: form.contactEmail.trim(),
+      registrationNo: form.registrationNo.trim(),
+      savingsInterestRate: Number(form.savingsInterestRate) || 0,
+      mdInterestRate: Number(form.mdInterestRate) || 0,
+      rdInterestRate: Number(form.rdInterestRate) || 0,
+      rdPenaltyPerMissedMonth: Number(form.rdPenaltyPerMissedMonth) || 0,
+      fdSchemes: schemes,
+    });
+  };
+
+  const handleBackupDownload = () => {
+    const json = exportBackupJSON();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `radha_pyaari_backup_${new Date().toISOString().split('T')[0]}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify('JSON backup downloaded.');
+  };
+
+  const handleRestoreFile = (file: File | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = restoreBackupJSON(String(reader.result));
+      if (!res.ok) notify(res.error || 'Failed to restore backup.', 'error');
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div className="max-w-4xl space-y-5">
+      <div>
+        <h2 className="font-serif-heading text-xl font-semibold text-[#172E47]">
+          Society Settings & Data Management
+        </h2>
+        <p className="text-xs text-[#5C6B7C] mt-0.5">
+          Configure branch details, illustrative deposit rates, RD penalties, and local backups.
+        </p>
+      </div>
+
+      <div className="flex items-start gap-2.5 px-4 py-3 bg-[#EFE7D3]/50 border border-[#B99A55]/40 rounded text-xs text-[#172E47]">
+        <ShieldAlert className="w-4 h-4 text-[#8C6D2E] shrink-0 mt-0.5" />
+        <span>
+          <strong>Prototype Notice:</strong> {db.settings.ratesDisclaimer} All records use
+          synthetic data stored exclusively in browser LocalStorage.
+        </span>
+      </div>
+
+      <form onSubmit={handleSave} className="space-y-5">
+        <section className="bg-white border border-[#E2DAC6] rounded-md p-5 space-y-4 text-xs">
+          <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-2 border-b border-[#EFECE4]">
+            Branch & Society Information
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block font-medium text-[#172E47] mb-1">Society Name</label>
+              <input
+                type="text"
+                value={form.societyName}
+                onChange={(e) => setForm((p) => ({ ...p, societyName: e.target.value }))}
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-medium text-[#172E47] mb-1">Branch Address</label>
+              <input
+                type="text"
+                value={form.branchAddress}
+                onChange={(e) => setForm((p) => ({ ...p, branchAddress: e.target.value }))}
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Registration No.</label>
+              <input
+                type="text"
+                value={form.registrationNo}
+                onChange={(e) => setForm((p) => ({ ...p, registrationNo: e.target.value }))}
+                className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Contact Phone</label>
+              <input
+                type="text"
+                value={form.contactPhone}
+                onChange={(e) => setForm((p) => ({ ...p, contactPhone: e.target.value }))}
+                className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-medium text-[#172E47] mb-1">Contact Email</label>
+              <input
+                type="email"
+                value={form.contactEmail}
+                onChange={(e) => setForm((p) => ({ ...p, contactEmail: e.target.value }))}
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+          </div>
+        </section>
+
+        <section className="bg-white border border-[#E2DAC6] rounded-md p-5 space-y-4 text-xs">
+          <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-2 border-b border-[#EFECE4]">
+            Illustrative Rates & RD Penalty Configuration
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Savings (% p.a.)</label>
+              <input
+                type="number"
+                step="0.05"
+                value={form.savingsInterestRate}
+                onChange={(e) => setForm((p) => ({ ...p, savingsInterestRate: e.target.value }))}
+                className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">MD Rate (% p.a.)</label>
+              <input
+                type="number"
+                step="0.05"
+                value={form.mdInterestRate}
+                onChange={(e) => setForm((p) => ({ ...p, mdInterestRate: e.target.value }))}
+                className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">RD Rate (% p.a.)</label>
+              <input
+                type="number"
+                step="0.05"
+                value={form.rdInterestRate}
+                onChange={(e) => setForm((p) => ({ ...p, rdInterestRate: e.target.value }))}
+                className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">RD Missed Penalty (₹)</label>
+              <input
+                type="number"
+                min={0}
+                value={form.rdPenaltyPerMissedMonth}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, rdPenaltyPerMissedMonth: e.target.value }))
+                }
+                className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2">
+            <p className="font-medium text-[#172E47] mb-2">FD Schemes (Example Rates)</p>
+            <div className="space-y-2">
+              {schemes.map((s, idx) => (
+                <div
+                  key={s.id}
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center p-2.5 bg-[#F8F6EF]/60 border border-[#E2DAC6] rounded"
+                >
+                  <input
+                    type="text"
+                    value={s.name}
+                    onChange={(e) =>
+                      setSchemes((prev) =>
+                        prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x))
+                      )
+                    }
+                    className="px-2.5 py-1.5 bg-white border border-[#D8D1C0] rounded text-xs"
+                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      value={s.tenureMonths}
+                      onChange={(e) =>
+                        setSchemes((prev) =>
+                          prev.map((x, i) =>
+                            i === idx ? { ...x, tenureMonths: Number(e.target.value) || 6 } : x
+                          )
+                        )
+                      }
+                      className="w-20 px-2 py-1.5 bg-white border border-[#D8D1C0] rounded font-mono"
+                    />
+                    <span className="text-[#5C6B7C]">months</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      step="0.05"
+                      value={s.rate}
+                      onChange={(e) =>
+                        setSchemes((prev) =>
+                          prev.map((x, i) =>
+                            i === idx ? { ...x, rate: Number(e.target.value) || 0 } : x
+                          )
+                        )
+                      }
+                      className="w-24 px-2 py-1.5 bg-white border border-[#D8D1C0] rounded font-mono"
+                    />
+                    <span className="text-[#5C6B7C]">% p.a.</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-medium text-white bg-[#172E47] hover:bg-[#1E3A5A] rounded"
+            >
+              <Save className="w-3.5 h-3.5" />
+              Save Configuration
+            </button>
+          </div>
+        </section>
+      </form>
+
+      {/* LocalStorage Backup / Restore / Reset */}
+      <section className="bg-white border border-[#E2DAC6] rounded-md p-5 space-y-4">
+        <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-2 border-b border-[#EFECE4]">
+          LocalStorage Backup, Restore & Demo Reset
+        </h3>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={handleBackupDownload}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#172E47] bg-[#F8F6EF] border border-[#E2DAC6] hover:border-[#B99A55] rounded"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Download JSON Backup
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json"
+            className="hidden"
+            onChange={(e) => handleRestoreFile(e.target.files?.[0] ?? null)}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#172E47] bg-white border border-[#DED8C9] hover:bg-[#F8F6EF] rounded"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Restore from JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmReset(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#991B1B] bg-white border border-[#DC2626]/40 hover:bg-[#FEF2F2] rounded"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset Demo Data
+          </button>
+        </div>
+      </section>
+
+      <ConfirmDialog
+        open={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        onConfirm={resetDemoData}
+        title="Reset All Demo Data?"
+        description="This will replace all current LocalStorage records (members, accounts, and transactions) with the original sample dataset."
+        confirmLabel="Reset Data"
+        destructive
+      />
+    </div>
+  );
+};

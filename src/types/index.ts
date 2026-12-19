@@ -1,0 +1,270 @@
+export enum UserRole {
+  Admin = 'admin',
+  Member = 'member',
+}
+
+export enum MembershipType {
+  Individual = 'Individual',
+  Joint = 'Joint',
+}
+
+export enum MemberStatus {
+  Active = 'Active',
+  Inactive = 'Inactive',
+}
+
+export enum KycStatus {
+  Verified = 'Verified',
+  Pending = 'Pending',
+  Rejected = 'Rejected',
+}
+
+export enum AccountStatus {
+  Active = 'Active',
+  Frozen = 'Frozen',
+  ClosureRequested = 'Closure Requested',
+  Closed = 'Closed',
+}
+
+export enum DepositFrequency {
+  Daily = 'Daily',
+  Weekly = 'Weekly',
+  Monthly = 'Monthly',
+}
+
+export enum InterestPayoutType {
+  Cumulative = 'Cumulative (At Maturity)',
+  Quarterly = 'Quarterly Payout',
+  Monthly = 'Monthly Payout',
+}
+
+export enum TransactionType {
+  SavingsDeposit = 'Savings Deposit',
+  SavingsWithdrawal = 'Savings Withdrawal',
+  MDCollection = 'MD Collection',
+  FDOpening = 'FD Opening',
+  FDClosure = 'FD Closure',
+  RDOpening = 'RD Opening',
+  RDCollection = 'RD Collection',
+  InterestCredit = 'Interest Credit',
+  Reversal = 'Reversal',
+}
+
+export enum TransactionStatus {
+  Completed = 'Completed',
+  Reversed = 'Reversed',
+}
+
+export interface AuthSession {
+  role: UserRole;
+  userId: string; // 'ADMIN' or Member ID (e.g., RP-MEM-1001)
+  name: string;
+  email?: string;
+  loggedInAt: string;
+}
+
+export interface MemberCredentials {
+  memberId: string;
+  password: string; // Synthetic prototype credential stored locally
+  firstLoginCompleted: boolean;
+  createdAt: string;
+}
+
+export interface KycDocumentsMeta {
+  aadhaarFileName?: string;
+  panFileName?: string;
+  addressProofFileName?: string;
+  photoFileName?: string;
+  signatureFileName?: string;
+}
+
+export interface NomineeInfo {
+  fullName: string;
+  relationship: string;
+  dob: string;
+  gender: 'Male' | 'Female' | 'Other';
+  mobile: string;
+  address: string;
+}
+
+export interface Member {
+  id: string; // Unique Member ID e.g. RP-MEM-1001
+  fullName: string;
+  fatherOrSpouseName: string;
+  dob: string;
+  gender: 'Male' | 'Female' | 'Other';
+  maritalStatus: 'Single' | 'Married' | 'Widowed' | 'Divorced';
+  occupation: string;
+  annualIncome: number;
+
+  // Contact Details
+  mobile: string;
+  altMobile?: string;
+  email?: string;
+  houseNo: string;
+  street: string;
+  area: string;
+  city: string;
+  state: string;
+  pinCode: string;
+
+  // KYC Details (SYNTHETIC ONLY)
+  aadhaarNumber: string; // Synthetic 12-digit
+  panNumber: string; // Synthetic 10-char PAN
+  kycStatus: KycStatus;
+  kycDocs: KycDocumentsMeta;
+  avatarColor: string;
+
+  // Nominee Details
+  nominee: NomineeInfo;
+
+  // Membership Details
+  membershipType: MembershipType;
+  joiningDate: string;
+  status: MemberStatus;
+  createdAt: string;
+}
+
+export interface SavingsAccount {
+  id: string;
+  accountNumber: string; // RP-SB-100001
+  memberId: string;
+  openingDate: string;
+  balance: number;
+  status: AccountStatus;
+  remarks?: string;
+  interestRate: number; // Illustrative demo rate
+  createdAt: string;
+}
+
+export interface MDAccount {
+  id: string;
+  accountNumber: string; // RP-MD-200001
+  memberId: string;
+  depositAmount: number;
+  frequency: DepositFrequency;
+  openingDate: string;
+  tenureMonths: number;
+  maturityDate: string;
+  interestRate: number; // Illustrative demo rate
+  totalCollected: number;
+  installmentsPaid: number;
+  status: AccountStatus;
+  lastCollectionDate?: string;
+  remarks?: string;
+  createdAt: string;
+}
+
+export interface FDAccount {
+  id: string;
+  accountNumber: string; // RP-FD-300001
+  memberId: string;
+  schemeName: string;
+  principalAmount: number;
+  interestRate: number; // Illustrative demo rate
+  tenureMonths: number;
+  openingDate: string;
+  maturityDate: string;
+  maturityAmount: number;
+  payoutType: InterestPayoutType;
+  autoRenew: boolean;
+  status: AccountStatus;
+  closedDate?: string;
+  closureAmount?: number;
+  closureRemarks?: string;
+  createdAt: string;
+}
+
+export interface RDInstallment {
+  number: number;
+  dueDate: string;
+  amount: number;
+  penalty: number;
+  paidDate?: string;
+  status: 'Paid' | 'Pending' | 'Missed';
+  transactionId?: string;
+}
+
+export interface RDAccount {
+  id: string;
+  accountNumber: string; // RP-RD-400001
+  memberId: string;
+  monthlyAmount: number;
+  interestRate: number; // Illustrative demo rate
+  tenureMonths: number;
+  startDate: string;
+  maturityDate: string;
+  maturityAmount: number;
+  totalDeposited: number;
+  penaltyPaid: number;
+  installments: RDInstallment[];
+  status: AccountStatus;
+  createdAt: string;
+}
+
+export interface TransactionRecord {
+  id: string;
+  referenceNo: string; // TXN-2026-00001
+  memberId: string;
+  memberName: string;
+  accountNumber: string;
+  accountType: 'SB' | 'MD' | 'FD' | 'RD';
+  type: TransactionType;
+  direction: 'credit' | 'debit';
+  amount: number;
+  balanceAfter?: number;
+  dateTime: string;
+  status: TransactionStatus;
+  processedBy: string;
+  remarks?: string;
+  reversedTransactionId?: string;
+}
+
+export interface FDScheme {
+  id: string;
+  name: string;
+  tenureMonths: number;
+  rate: number; // Illustrative demo rate
+}
+
+export interface AppSettings {
+  societyName: string;
+  societyShortName: string;
+  registrationNo: string;
+  branchAddress: string;
+  contactPhone: string;
+  contactEmail: string;
+  savingsInterestRate: number;
+  mdInterestRate: number;
+  rdInterestRate: number;
+  rdPenaltyPerMissedMonth: number;
+  fdSchemes: FDScheme[];
+  ratesDisclaimer: string;
+}
+
+export interface AdminAccount {
+  email: string;
+  password: string;
+  name: string;
+}
+
+export interface AppDatabase {
+  version: number;
+  admin: AdminAccount;
+  members: Member[];
+  credentials: MemberCredentials[];
+  savingsAccounts: SavingsAccount[];
+  mdAccounts: MDAccount[];
+  fdAccounts: FDAccount[];
+  rdAccounts: RDAccount[];
+  transactions: TransactionRecord[];
+  settings: AppSettings;
+  counters: {
+    member: number;
+    savings: number;
+    md: number;
+    fd: number;
+    rd: number;
+    txn: number;
+  };
+}

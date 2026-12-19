@@ -1,0 +1,994 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  AccountStatus,
+  AppDatabase,
+  AppSettings,
+  AuthSession,
+  DepositFrequency,
+  FDAccount,
+  InterestPayoutType,
+  MDAccount,
+  Member,
+  MemberStatus,
+  RDAccount,
+  SavingsAccount,
+  TransactionRecord,
+  TransactionStatus,
+  TransactionType,
+  UserRole,
+} from '../types';
+import {
+  calculateFDMaturity,
+  calculateRDMaturity,
+  createSeedDatabase,
+  generateRDSchedule,
+  loadDatabase,
+  loadSession,
+  nextAccountNumber,
+  nextMemberId,
+  nextTxnRef,
+  pickAvatarColor,
+  saveDatabase,
+  saveSession,
+} from '../services/storage';
+import { addMonthsISO, todayISO } from '../services/format';
+
+export interface ToastItem {
+  id: string;
+  message: string;
+  type: 'success' | 'error' | 'info';
+}
+
+interface AppContextValue {
+  db: AppDatabase;
+  session: AuthSession | null;
+  toasts: ToastItem[];
+  notify: (message: string, type?: ToastItem['type']) => void;
+  dismissToast: (id: string) => void;
+
+  // Auth
+  loginAdmin: (email: string, password: string) => { ok: boolean; error?: string };
+  loginMember: (memberId: string, password: string) => { ok: boolean; error?: string; firstTime?: boolean };
+  completeMemberPasswordChange: (memberId: string, newPassword: string) => void;
+  logout: () => void;
+
+  // Members
+  registerMember: (
+    data: Omit<Member, 'id' | 'createdAt' | 'avatarColor'>,
+    initialPassword: string
+  ) => Member;
+  updateMember: (memberId: string, updates: Partial<Member>) => void;
+  toggleMemberStatus: (memberId: string) => void;
+
+  // Savings
+  openSavingsAccount: (input: {
+    memberId: string;
+    openingDate: string;
+    initialDeposit: number;
+    status: AccountStatus;
+    remarks?: string;
+  }) => { account: SavingsAccount; transaction?: TransactionRecord };
+  savingsDeposit: (accountId: string, amount: number, remarks?: string) => TransactionRecord | null;
+  savingsWithdraw: (accountId: string, amount: number, remarks?: string) => { ok: boolean; error?: string; txn?: TransactionRecord };
+  updateSavingsStatus: (accountId: string, status: AccountStatus, remarks?: string) => void;
+
+  // MD
+  openMDAccount: (input: {
+    memberId: string;
+    depositAmount: number;
+    frequency: DepositFrequency;
+    openingDate: string;
+    tenureMonths: number;
+    remarks?: string;
+  }) => MDAccount;
+  recordMDCollection: (mdId: string, amount: number, remarks?: string) => TransactionRecord | null;
+  updateMDStatus: (mdId: string, status: AccountStatus) => void;
+
+  // FD
+  openFDAccount: (input: {
+    memberId: string;
+    schemeName: string;
+    principalAmount: number;
+    interestRate: number;
+    tenureMonths: number;
+    openingDate: string;
+    payoutType: InterestPayoutType;
+    autoRenew: boolean;
+  }) => { fd: FDAccount; txn: TransactionRecord };
+  renewFD: (fdId: string) => FDAccount | null;
+  closeFDPremature: (fdId: string, closureAmount: number, remarks?: string) => TransactionRecord | null;
+
+  // RD
+  openRDAccount: (input: {
+    memberId: string;
+    monthlyAmount: number;
+    interestRate: number;
+    tenureMonths: number;
+    startDate: string;
+  }) => { rd: RDAccount; txn: TransactionRecord };
+  collectRDInstallment: (rdId: string, installmentNumber: number, applyPenalty: boolean) => TransactionRecord | null;
+  markRDInstallmentMissed: (rdId: string, installmentNumber: number) => void;
+
+  // Transactions
+  reverseTransaction: (transactionId: string, reason: string) => { ok: boolean; error?: string; reversal?: TransactionRecord };
+
+  // Settings & Data Management
+  updateSettings: (updates: Partial<AppSettings>) => void;
+  exportBackupJSON: () => string;
+  restoreBackupJSON: (raw: string) => { ok: boolean; error?: string };
+  resetDemoData: () => void;
+
+  // Helpers
+  getMemberById: (id: string) => Member | undefined;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
+  const [session, setSession] = useState<AuthSession | null>(() => loadSession());
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  useEffect(() => {
+    saveDatabase(db);
+  }, [db]);
+
+  // Sync changes across browser tabs if Admin ERP and Mobile Banking are opened side-by-side
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'radha_pyaari_erp_db_v1' && e.newValue) {
+        try {
+          setDb(JSON.parse(e.newValue));
+        } catch {
+          // ignore corrupt external update
+        }
+      }
+      if (e.key === 'radha_pyaari_session_v1') {
+        setSession(e.newValue ? JSON.parse(e.newValue) : null);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const notify = useCallback((message: string, type: ToastItem['type'] = 'success') => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3800);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const commitDb = useCallback((updater: (prev: AppDatabase) => AppDatabase) => {
+    setDb((prev) => {
+      const next = updater(prev);
+      saveDatabase(next);
+      return next;
+    });
+  }, []);
+
+  const getMemberById = useCallback(
+    (id: string) => db.members.find((m) => m.id === id),
+    [db.members]
+  );
+
+  // AUTH
+  const loginAdmin = useCallback(
+    (email: string, password: string) => {
+      const normalized = email.trim().toLowerCase();
+      if (normalized === db.admin.email.toLowerCase() && password === db.admin.password) {
+        const nextSession: AuthSession = {
+          role: UserRole.Admin,
+          userId: 'ADMIN',
+          name: db.admin.name,
+          email: db.admin.email,
+          loggedInAt: new Date().toISOString(),
+        };
+        setSession(nextSession);
+        saveSession(nextSession);
+        return { ok: true };
+      }
+      return { ok: false, error: 'Invalid administrator email or password.' };
+    },
+    [db.admin]
+  );
+
+  const loginMember = useCallback(
+    (memberId: string, password: string) => {
+      const id = memberId.trim().toUpperCase();
+      const member = db.members.find((m) => m.id.toUpperCase() === id);
+      if (!member) {
+        return { ok: false, error: 'Member ID not found. Please check with the branch.' };
+      }
+      if (member.status === MemberStatus.Inactive) {
+        return { ok: false, error: 'This membership is currently inactive. Contact the branch.' };
+      }
+      const cred = db.credentials.find((c) => c.memberId.toUpperCase() === id);
+      if (!cred || cred.password !== password) {
+        return { ok: false, error: 'Incorrect password for this Member ID.' };
+      }
+      const nextSession: AuthSession = {
+        role: UserRole.Member,
+        userId: member.id,
+        name: member.fullName,
+        email: member.email,
+        loggedInAt: new Date().toISOString(),
+      };
+      setSession(nextSession);
+      saveSession(nextSession);
+      return { ok: true, firstTime: !cred.firstLoginCompleted };
+    },
+    [db.members, db.credentials]
+  );
+
+  const completeMemberPasswordChange = useCallback(
+    (memberId: string, newPassword: string) => {
+      commitDb((prev) => ({
+        ...prev,
+        credentials: prev.credentials.map((c) =>
+          c.memberId === memberId
+            ? { ...c, password: newPassword, firstLoginCompleted: true }
+            : c
+        ),
+      }));
+      notify('Your password has been updated.');
+    },
+    [commitDb, notify]
+  );
+
+  const logout = useCallback(() => {
+    setSession(null);
+    saveSession(null);
+  }, []);
+
+  // MEMBERS
+  const registerMember = useCallback(
+    (data: Omit<Member, 'id' | 'createdAt' | 'avatarColor'>, initialPassword: string): Member => {
+      const { id, nextCounter } = nextMemberId(db);
+      const member: Member = {
+        ...data,
+        id,
+        avatarColor: pickAvatarColor(db.members.length),
+        createdAt: new Date().toISOString(),
+      };
+      commitDb((prev) => ({
+        ...prev,
+        members: [member, ...prev.members],
+        credentials: [
+          ...prev.credentials,
+          {
+            memberId: id,
+            password: initialPassword,
+            firstLoginCompleted: false,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        counters: { ...prev.counters, member: nextCounter },
+      }));
+      return member;
+    },
+    [db, commitDb]
+  );
+
+  const updateMember = useCallback(
+    (memberId: string, updates: Partial<Member>) => {
+      commitDb((prev) => ({
+        ...prev,
+        members: prev.members.map((m) => (m.id === memberId ? { ...m, ...updates } : m)),
+      }));
+      notify('Member record updated.');
+    },
+    [commitDb, notify]
+  );
+
+  const toggleMemberStatus = useCallback(
+    (memberId: string) => {
+      commitDb((prev) => ({
+        ...prev,
+        members: prev.members.map((m) =>
+          m.id === memberId
+            ? {
+                ...m,
+                status:
+                  m.status === MemberStatus.Active ? MemberStatus.Inactive : MemberStatus.Active,
+              }
+            : m
+        ),
+      }));
+    },
+    [commitDb]
+  );
+
+  // SAVINGS
+  const openSavingsAccount = useCallback(
+    (input: {
+      memberId: string;
+      openingDate: string;
+      initialDeposit: number;
+      status: AccountStatus;
+      remarks?: string;
+    }) => {
+      const member = db.members.find((m) => m.id === input.memberId);
+      const { accountNumber, nextCounter } = nextAccountNumber(db, 'savings');
+      const account: SavingsAccount = {
+        id: `sb-${Date.now()}`,
+        accountNumber,
+        memberId: input.memberId,
+        openingDate: input.openingDate,
+        balance: Math.max(0, input.initialDeposit),
+        status: input.status,
+        remarks: input.remarks,
+        interestRate: db.settings.savingsInterestRate,
+        createdAt: new Date().toISOString(),
+      };
+      let transaction: TransactionRecord | undefined;
+      let txnCounter = db.counters.txn;
+      if (input.initialDeposit > 0) {
+        const res = nextTxnRef(db);
+        txnCounter = res.nextCounter;
+        transaction = {
+          id: `txn-${Date.now()}`,
+          referenceNo: res.ref,
+          memberId: input.memberId,
+          memberName: member?.fullName ?? input.memberId,
+          accountNumber,
+          accountType: 'SB',
+          type: TransactionType.SavingsDeposit,
+          direction: 'credit',
+          amount: input.initialDeposit,
+          balanceAfter: input.initialDeposit,
+          dateTime: new Date().toISOString(),
+          status: TransactionStatus.Completed,
+          processedBy: session?.name ?? 'Admin',
+          remarks: 'Initial account opening deposit',
+        };
+      }
+      commitDb((prev) => ({
+        ...prev,
+        savingsAccounts: [account, ...prev.savingsAccounts],
+        transactions: transaction ? [transaction, ...prev.transactions] : prev.transactions,
+        counters: { ...prev.counters, savings: nextCounter, txn: txnCounter },
+      }));
+      return { account, transaction };
+    },
+    [db, commitDb, session]
+  );
+
+  const savingsDeposit = useCallback(
+    (accountId: string, amount: number, remarks?: string): TransactionRecord | null => {
+      const acc = db.savingsAccounts.find((a) => a.id === accountId);
+      if (!acc || amount <= 0) return null;
+      const member = db.members.find((m) => m.id === acc.memberId);
+      const newBalance = acc.balance + amount;
+      const { ref, nextCounter } = nextTxnRef(db);
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: acc.memberId,
+        memberName: member?.fullName ?? acc.memberId,
+        accountNumber: acc.accountNumber,
+        accountType: 'SB',
+        type: TransactionType.SavingsDeposit,
+        direction: 'credit',
+        amount,
+        balanceAfter: newBalance,
+        dateTime: new Date().toISOString(),
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        remarks: remarks || 'Cash deposit',
+      };
+      commitDb((prev) => ({
+        ...prev,
+        savingsAccounts: prev.savingsAccounts.map((a) =>
+          a.id === accountId ? { ...a, balance: newBalance } : a
+        ),
+        transactions: [txn, ...prev.transactions],
+        counters: { ...prev.counters, txn: nextCounter },
+      }));
+      return txn;
+    },
+    [db, commitDb, session]
+  );
+
+  const savingsWithdraw = useCallback(
+    (accountId: string, amount: number, remarks?: string) => {
+      const acc = db.savingsAccounts.find((a) => a.id === accountId);
+      if (!acc) return { ok: false, error: 'Account not found.' };
+      if (acc.status !== AccountStatus.Active) {
+        return { ok: false, error: `Cannot withdraw while account is ${acc.status}.` };
+      }
+      if (amount <= 0) return { ok: false, error: 'Enter a valid withdrawal amount.' };
+      if (amount > acc.balance) {
+        return { ok: false, error: 'Insufficient balance in this savings account.' };
+      }
+      const member = db.members.find((m) => m.id === acc.memberId);
+      const newBalance = acc.balance - amount;
+      const { ref, nextCounter } = nextTxnRef(db);
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: acc.memberId,
+        memberName: member?.fullName ?? acc.memberId,
+        accountNumber: acc.accountNumber,
+        accountType: 'SB',
+        type: TransactionType.SavingsWithdrawal,
+        direction: 'debit',
+        amount,
+        balanceAfter: newBalance,
+        dateTime: new Date().toISOString(),
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        remarks: remarks || 'Branch withdrawal',
+      };
+      commitDb((prev) => ({
+        ...prev,
+        savingsAccounts: prev.savingsAccounts.map((a) =>
+          a.id === accountId ? { ...a, balance: newBalance } : a
+        ),
+        transactions: [txn, ...prev.transactions],
+        counters: { ...prev.counters, txn: nextCounter },
+      }));
+      return { ok: true, txn };
+    },
+    [db, commitDb, session]
+  );
+
+  const updateSavingsStatus = useCallback(
+    (accountId: string, status: AccountStatus, remarks?: string) => {
+      commitDb((prev) => ({
+        ...prev,
+        savingsAccounts: prev.savingsAccounts.map((a) =>
+          a.id === accountId ? { ...a, status, remarks: remarks ?? a.remarks } : a
+        ),
+      }));
+      notify(`Savings account status updated to ${status}.`);
+    },
+    [commitDb, notify]
+  );
+
+  // MINI DEPOSITS (MD)
+  const openMDAccount = useCallback(
+    (input: {
+      memberId: string;
+      depositAmount: number;
+      frequency: DepositFrequency;
+      openingDate: string;
+      tenureMonths: number;
+      remarks?: string;
+    }): MDAccount => {
+      const { accountNumber, nextCounter } = nextAccountNumber(db, 'md');
+      const md: MDAccount = {
+        id: `md-${Date.now()}`,
+        accountNumber,
+        memberId: input.memberId,
+        depositAmount: input.depositAmount,
+        frequency: input.frequency,
+        openingDate: input.openingDate,
+        tenureMonths: input.tenureMonths,
+        maturityDate: addMonthsISO(input.openingDate, input.tenureMonths),
+        interestRate: db.settings.mdInterestRate,
+        totalCollected: 0,
+        installmentsPaid: 0,
+        status: AccountStatus.Active,
+        remarks: input.remarks,
+        createdAt: new Date().toISOString(),
+      };
+      commitDb((prev) => ({
+        ...prev,
+        mdAccounts: [md, ...prev.mdAccounts],
+        counters: { ...prev.counters, md: nextCounter },
+      }));
+      return md;
+    },
+    [db, commitDb]
+  );
+
+  const recordMDCollection = useCallback(
+    (mdId: string, amount: number, remarks?: string): TransactionRecord | null => {
+      const md = db.mdAccounts.find((a) => a.id === mdId);
+      if (!md || amount <= 0) return null;
+      const member = db.members.find((m) => m.id === md.memberId);
+      const newTotal = md.totalCollected + amount;
+      const { ref, nextCounter } = nextTxnRef(db);
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: md.memberId,
+        memberName: member?.fullName ?? md.memberId,
+        accountNumber: md.accountNumber,
+        accountType: 'MD',
+        type: TransactionType.MDCollection,
+        direction: 'credit',
+        amount,
+        balanceAfter: newTotal,
+        dateTime: new Date().toISOString(),
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        remarks: remarks || `${md.frequency} MD collection`,
+      };
+      commitDb((prev) => ({
+        ...prev,
+        mdAccounts: prev.mdAccounts.map((a) =>
+          a.id === mdId
+            ? {
+                ...a,
+                totalCollected: newTotal,
+                installmentsPaid: a.installmentsPaid + 1,
+                lastCollectionDate: todayISO(),
+              }
+            : a
+        ),
+        transactions: [txn, ...prev.transactions],
+        counters: { ...prev.counters, txn: nextCounter },
+      }));
+      return txn;
+    },
+    [db, commitDb, session]
+  );
+
+  const updateMDStatus = useCallback(
+    (mdId: string, status: AccountStatus) => {
+      commitDb((prev) => ({
+        ...prev,
+        mdAccounts: prev.mdAccounts.map((a) => (a.id === mdId ? { ...a, status } : a)),
+      }));
+      notify(`MD account marked ${status}.`);
+    },
+    [commitDb, notify]
+  );
+
+  // FIXED DEPOSITS (FD)
+  const openFDAccount = useCallback(
+    (input: {
+      memberId: string;
+      schemeName: string;
+      principalAmount: number;
+      interestRate: number;
+      tenureMonths: number;
+      openingDate: string;
+      payoutType: InterestPayoutType;
+      autoRenew: boolean;
+    }) => {
+      const member = db.members.find((m) => m.id === input.memberId);
+      const { accountNumber, nextCounter } = nextAccountNumber(db, 'fd');
+      const { ref, nextCounter: nextTxnCounter } = nextTxnRef(db);
+      const maturityAmount = calculateFDMaturity(
+        input.principalAmount,
+        input.interestRate,
+        input.tenureMonths,
+        input.payoutType
+      );
+      const fd: FDAccount = {
+        id: `fd-${Date.now()}`,
+        accountNumber,
+        memberId: input.memberId,
+        schemeName: input.schemeName,
+        principalAmount: input.principalAmount,
+        interestRate: input.interestRate,
+        tenureMonths: input.tenureMonths,
+        openingDate: input.openingDate,
+        maturityDate: addMonthsISO(input.openingDate, input.tenureMonths),
+        maturityAmount,
+        payoutType: input.payoutType,
+        autoRenew: input.autoRenew,
+        status: AccountStatus.Active,
+        createdAt: new Date().toISOString(),
+      };
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: input.memberId,
+        memberName: member?.fullName ?? input.memberId,
+        accountNumber,
+        accountType: 'FD',
+        type: TransactionType.FDOpening,
+        direction: 'credit',
+        amount: input.principalAmount,
+        balanceAfter: input.principalAmount,
+        dateTime: new Date().toISOString(),
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        remarks: `${input.schemeName} · ${input.interestRate}% p.a. (illustrative)`,
+      };
+      commitDb((prev) => ({
+        ...prev,
+        fdAccounts: [fd, ...prev.fdAccounts],
+        transactions: [txn, ...prev.transactions],
+        counters: { ...prev.counters, fd: nextCounter, txn: nextTxnCounter },
+      }));
+      return { fd, txn };
+    },
+    [db, commitDb, session]
+  );
+
+  const renewFD = useCallback(
+    (fdId: string): FDAccount | null => {
+      const oldFd = db.fdAccounts.find((f) => f.id === fdId);
+      if (!oldFd) return null;
+      const start = todayISO();
+      const maturityDate = addMonthsISO(start, oldFd.tenureMonths);
+      const newPrincipal = oldFd.maturityAmount;
+      const newMaturity = calculateFDMaturity(
+        newPrincipal,
+        oldFd.interestRate,
+        oldFd.tenureMonths,
+        oldFd.payoutType
+      );
+      const updated: FDAccount = {
+        ...oldFd,
+        openingDate: start,
+        maturityDate,
+        principalAmount: newPrincipal,
+        maturityAmount: newMaturity,
+        status: AccountStatus.Active,
+      };
+      commitDb((prev) => ({
+        ...prev,
+        fdAccounts: prev.fdAccounts.map((f) => (f.id === fdId ? updated : f)),
+      }));
+      notify(`FD ${oldFd.accountNumber} renewed for ${oldFd.tenureMonths} months.`);
+      return updated;
+    },
+    [db.fdAccounts, commitDb, notify]
+  );
+
+  const closeFDPremature = useCallback(
+    (fdId: string, closureAmount: number, remarks?: string): TransactionRecord | null => {
+      const fd = db.fdAccounts.find((f) => f.id === fdId);
+      if (!fd) return null;
+      const member = db.members.find((m) => m.id === fd.memberId);
+      const { ref, nextCounter } = nextTxnRef(db);
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: fd.memberId,
+        memberName: member?.fullName ?? fd.memberId,
+        accountNumber: fd.accountNumber,
+        accountType: 'FD',
+        type: TransactionType.FDClosure,
+        direction: 'debit',
+        amount: closureAmount,
+        balanceAfter: 0,
+        dateTime: new Date().toISOString(),
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        remarks: remarks || 'Premature FD closure settlement',
+      };
+      commitDb((prev) => ({
+        ...prev,
+        fdAccounts: prev.fdAccounts.map((f) =>
+          f.id === fdId
+            ? {
+                ...f,
+                status: AccountStatus.Closed,
+                closedDate: todayISO(),
+                closureAmount,
+                closureRemarks: remarks,
+              }
+            : f
+        ),
+        transactions: [txn, ...prev.transactions],
+        counters: { ...prev.counters, txn: nextCounter },
+      }));
+      return txn;
+    },
+    [db, commitDb, session]
+  );
+
+  // RECURRING DEPOSITS (RD)
+  const openRDAccount = useCallback(
+    (input: {
+      memberId: string;
+      monthlyAmount: number;
+      interestRate: number;
+      tenureMonths: number;
+      startDate: string;
+    }) => {
+      const member = db.members.find((m) => m.id === input.memberId);
+      const { accountNumber, nextCounter } = nextAccountNumber(db, 'rd');
+      const { ref, nextCounter: nextTxnCounter } = nextTxnRef(db);
+      const maturityAmount = calculateRDMaturity(
+        input.monthlyAmount,
+        input.interestRate,
+        input.tenureMonths
+      );
+      const installments = generateRDSchedule(
+        input.startDate,
+        input.monthlyAmount,
+        input.tenureMonths,
+        1,
+        [],
+        db.settings.rdPenaltyPerMissedMonth
+      );
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: input.memberId,
+        memberName: member?.fullName ?? input.memberId,
+        accountNumber,
+        accountType: 'RD',
+        type: TransactionType.RDOpening,
+        direction: 'credit',
+        amount: input.monthlyAmount,
+        balanceAfter: input.monthlyAmount,
+        dateTime: new Date().toISOString(),
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        remarks: `RD opened with 1st instalment (${input.tenureMonths} months)`,
+      };
+      installments[0].transactionId = txn.referenceNo;
+      const rd: RDAccount = {
+        id: `rd-${Date.now()}`,
+        accountNumber,
+        memberId: input.memberId,
+        monthlyAmount: input.monthlyAmount,
+        interestRate: input.interestRate,
+        tenureMonths: input.tenureMonths,
+        startDate: input.startDate,
+        maturityDate: addMonthsISO(input.startDate, input.tenureMonths),
+        maturityAmount,
+        totalDeposited: input.monthlyAmount,
+        penaltyPaid: 0,
+        installments,
+        status: AccountStatus.Active,
+        createdAt: new Date().toISOString(),
+      };
+      commitDb((prev) => ({
+        ...prev,
+        rdAccounts: [rd, ...prev.rdAccounts],
+        transactions: [txn, ...prev.transactions],
+        counters: { ...prev.counters, rd: nextCounter, txn: nextTxnCounter },
+      }));
+      return { rd, txn };
+    },
+    [db, commitDb, session]
+  );
+
+  const collectRDInstallment = useCallback(
+    (rdId: string, installmentNumber: number, applyPenalty: boolean): TransactionRecord | null => {
+      const rd = db.rdAccounts.find((r) => r.id === rdId);
+      if (!rd) return null;
+      const inst = rd.installments.find((i) => i.number === installmentNumber);
+      if (!inst || inst.status === 'Paid') return null;
+      const member = db.members.find((m) => m.id === rd.memberId);
+      const penalty = applyPenalty ? inst.penalty || db.settings.rdPenaltyPerMissedMonth : 0;
+      const totalAmt = inst.amount + penalty;
+      const newDeposited = rd.totalDeposited + inst.amount;
+      const { ref, nextCounter } = nextTxnRef(db);
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: rd.memberId,
+        memberName: member?.fullName ?? rd.memberId,
+        accountNumber: rd.accountNumber,
+        accountType: 'RD',
+        type: TransactionType.RDCollection,
+        direction: 'credit',
+        amount: totalAmt,
+        balanceAfter: newDeposited,
+        dateTime: new Date().toISOString(),
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        remarks:
+          penalty > 0
+            ? `Instalment #${installmentNumber} (incl. ₹${penalty} late penalty)`
+            : `Instalment #${installmentNumber} received`,
+      };
+      commitDb((prev) => ({
+        ...prev,
+        rdAccounts: prev.rdAccounts.map((r) =>
+          r.id === rdId
+            ? {
+                ...r,
+                totalDeposited: newDeposited,
+                penaltyPaid: r.penaltyPaid + penalty,
+                installments: r.installments.map((it) =>
+                  it.number === installmentNumber
+                    ? {
+                        ...it,
+                        status: 'Paid',
+                        paidDate: todayISO(),
+                        penalty,
+                        transactionId: ref,
+                      }
+                    : it
+                ),
+              }
+            : r
+        ),
+        transactions: [txn, ...prev.transactions],
+        counters: { ...prev.counters, txn: nextCounter },
+      }));
+      return txn;
+    },
+    [db, commitDb, session]
+  );
+
+  const markRDInstallmentMissed = useCallback(
+    (rdId: string, installmentNumber: number) => {
+      commitDb((prev) => ({
+        ...prev,
+        rdAccounts: prev.rdAccounts.map((r) =>
+          r.id === rdId
+            ? {
+                ...r,
+                installments: r.installments.map((it) =>
+                  it.number === installmentNumber && it.status === 'Pending'
+                    ? { ...it, status: 'Missed', penalty: prev.settings.rdPenaltyPerMissedMonth }
+                    : it
+                ),
+              }
+            : r
+        ),
+      }));
+      notify(`Instalment #${installmentNumber} flagged as missed.`, 'info');
+    },
+    [commitDb, notify]
+  );
+
+  // TRANSACTIONS — IMMUTABLE LEDGER WITH REVERSALS ONLY
+  const reverseTransaction = useCallback(
+    (transactionId: string, reason: string) => {
+      const orig = db.transactions.find((t) => t.id === transactionId);
+      if (!orig) return { ok: false, error: 'Transaction not found.' };
+      if (orig.status === TransactionStatus.Reversed) {
+        return { ok: false, error: 'This transaction has already been reversed.' };
+      }
+      if (orig.type === TransactionType.Reversal) {
+        return { ok: false, error: 'A reversal entry cannot itself be reversed.' };
+      }
+
+      const reverseDir = orig.direction === 'credit' ? 'debit' : 'credit';
+      const { ref, nextCounter } = nextTxnRef(db);
+      let updatedSavings = db.savingsAccounts;
+      let updatedMD = db.mdAccounts;
+      let balanceAfter = orig.balanceAfter;
+
+      if (orig.accountType === 'SB') {
+        const sb = db.savingsAccounts.find((a) => a.accountNumber === orig.accountNumber);
+        if (sb) {
+          const nextBal =
+            reverseDir === 'credit' ? sb.balance + orig.amount : Math.max(0, sb.balance - orig.amount);
+          balanceAfter = nextBal;
+          updatedSavings = db.savingsAccounts.map((a) =>
+            a.id === sb.id ? { ...a, balance: nextBal } : a
+          );
+        }
+      } else if (orig.accountType === 'MD') {
+        const md = db.mdAccounts.find((a) => a.accountNumber === orig.accountNumber);
+        if (md) {
+          const nextTot =
+            reverseDir === 'credit'
+              ? md.totalCollected + orig.amount
+              : Math.max(0, md.totalCollected - orig.amount);
+          balanceAfter = nextTot;
+          updatedMD = db.mdAccounts.map((a) =>
+            a.id === md.id ? { ...a, totalCollected: nextTot } : a
+          );
+        }
+      }
+
+      const reversal: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: orig.memberId,
+        memberName: orig.memberName,
+        accountNumber: orig.accountNumber,
+        accountType: orig.accountType,
+        type: TransactionType.Reversal,
+        direction: reverseDir,
+        amount: orig.amount,
+        balanceAfter,
+        dateTime: new Date().toISOString(),
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        remarks: `Reversal of ${orig.referenceNo}: ${reason || 'Correction entry'}`,
+        reversedTransactionId: orig.referenceNo,
+      };
+
+      commitDb((prev) => ({
+        ...prev,
+        savingsAccounts: updatedSavings,
+        mdAccounts: updatedMD,
+        transactions: [
+          reversal,
+          ...prev.transactions.map((t) =>
+            t.id === orig.id ? { ...t, status: TransactionStatus.Reversed } : t
+          ),
+        ],
+        counters: { ...prev.counters, txn: nextCounter },
+      }));
+      return { ok: true, reversal };
+    },
+    [db, commitDb, session]
+  );
+
+  // SETTINGS & DATA
+  const updateSettings = useCallback(
+    (updates: Partial<AppSettings>) => {
+      commitDb((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, ...updates },
+      }));
+      notify('Settings saved successfully.');
+    },
+    [commitDb, notify]
+  );
+
+  const exportBackupJSON = useCallback(() => {
+    return JSON.stringify(db, null, 2);
+  }, [db]);
+
+  const restoreBackupJSON = useCallback(
+    (raw: string) => {
+      try {
+        const parsed = JSON.parse(raw) as AppDatabase;
+        if (!parsed.members || !parsed.settings || !parsed.transactions) {
+          return { ok: false, error: 'Invalid backup JSON structure.' };
+        }
+        commitDb(() => parsed);
+        notify('Database restored from JSON backup.');
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Could not parse JSON backup file.' };
+      }
+    },
+    [commitDb, notify]
+  );
+
+  const resetDemoData = useCallback(() => {
+    const seed = createSeedDatabase();
+    commitDb(() => seed);
+    notify('Demo data has been reset to initial sample records.', 'info');
+  }, [commitDb, notify]);
+
+  return (
+    <AppContext.Provider
+      value={{
+        db,
+        session,
+        toasts,
+        notify,
+        dismissToast,
+        loginAdmin,
+        loginMember,
+        completeMemberPasswordChange,
+        logout,
+        registerMember,
+        updateMember,
+        toggleMemberStatus,
+        openSavingsAccount,
+        savingsDeposit,
+        savingsWithdraw,
+        updateSavingsStatus,
+        openMDAccount,
+        recordMDCollection,
+        updateMDStatus,
+        openFDAccount,
+        renewFD,
+        closeFDPremature,
+        openRDAccount,
+        collectRDInstallment,
+        markRDInstallmentMissed,
+        reverseTransaction,
+        updateSettings,
+        exportBackupJSON,
+        restoreBackupJSON,
+        resetDemoData,
+        getMemberById,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

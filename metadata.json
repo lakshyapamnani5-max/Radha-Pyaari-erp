@@ -1,0 +1,6 @@
+{
+  "name": "Radha Pyaari Credit Society",
+  "description": "Integrated ERP management portal and member mobile banking application for Radha Pyaari Urban Co-operative Credit Society.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

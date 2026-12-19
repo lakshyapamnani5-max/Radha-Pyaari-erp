@@ -1,0 +1,372 @@
+import React, { useState } from 'react';
+import { Plus, Printer, CalendarCheck, AlertTriangle } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { RDAccount } from '../../types';
+import { formatDate, formatINR, todayISO } from '../../services/format';
+import { calculateRDMaturity } from '../../services/storage';
+import { StatusText } from '../common/StatusText';
+import { Modal } from '../common/Modal';
+import { PrintModal, PrintPayload } from '../common/PrintModal';
+
+export const RecurringDepositsPage: React.FC = () => {
+  const { db, openRDAccount, collectRDInstallment, markRDInstallmentMissed, notify } = useApp();
+
+  const [openModal, setOpenModal] = useState(false);
+  const [memberId, setMemberId] = useState(db.members[0]?.id ?? '');
+  const [monthlyAmount, setMonthlyAmount] = useState('2500');
+  const [tenureMonths, setTenureMonths] = useState('12');
+  const [rate, setRate] = useState(String(db.settings.rdInterestRate));
+  const [startDate, setStartDate] = useState(todayISO());
+
+  const [selectedRD, setSelectedRD] = useState<RDAccount | null>(null);
+  const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
+
+  const calcMaturity = calculateRDMaturity(
+    Number(monthlyAmount) || 0,
+    Number(rate) || 0,
+    Number(tenureMonths) || 12
+  );
+
+  const activeRD = selectedRD
+    ? db.rdAccounts.find((r) => r.id === selectedRD.id) ?? selectedRD
+    : null;
+
+  const handleOpenRD = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = Number(monthlyAmount);
+    if (amt < 100) {
+      notify('Minimum monthly RD instalment is ₹100.', 'error');
+      return;
+    }
+    const { rd, txn } = openRDAccount({
+      memberId,
+      monthlyAmount: amt,
+      interestRate: Number(rate) || db.settings.rdInterestRate,
+      tenureMonths: Number(tenureMonths) || 12,
+      startDate,
+    });
+    setOpenModal(false);
+    notify(`RD Account ${rd.accountNumber} opened with 1st instalment collected.`);
+    printRDReceipt(rd, txn.referenceNo);
+  };
+
+  const printRDReceipt = (rd: RDAccount, refNo?: string) => {
+    const member = db.members.find((m) => m.id === rd.memberId);
+    setPrintDoc({
+      title: 'Recurring Deposit (RD) Receipt',
+      referenceNo: refNo ?? rd.accountNumber,
+      subtitle: 'Illustrative demo interest rate — not an actual society rate.',
+      amountHighlight: { label: 'Projected Maturity Value', value: formatINR(rd.maturityAmount) },
+      rows: [
+        { label: 'RD Account No.', value: rd.accountNumber, mono: true, emphasis: true },
+        { label: 'Member Name', value: member?.fullName ?? rd.memberId, emphasis: true },
+        { label: 'Monthly Instalment', value: formatINR(rd.monthlyAmount), mono: true },
+        { label: 'Interest Rate (Demo)', value: `${rd.interestRate}% p.a.` },
+        { label: 'Tenure', value: `${rd.tenureMonths} Months` },
+        { label: 'Total Deposited', value: formatINR(rd.totalDeposited), mono: true },
+        { label: 'Start Date', value: formatDate(rd.startDate) },
+        { label: 'Maturity Date', value: formatDate(rd.maturityDate) },
+      ],
+    });
+  };
+
+  const totalRD = db.rdAccounts.reduce((s, r) => s + r.totalDeposited, 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-serif-heading text-xl font-semibold text-[#172E47]">
+            Recurring Deposits (RD)
+          </h2>
+          <p className="text-xs text-[#5C6B7C] mt-0.5 tabular-nums">
+            Total deposited: <strong className="text-[#172E47]">{formatINR(totalRD)}</strong> ·
+            Late penalty: {formatINR(db.settings.rdPenaltyPerMissedMonth)} / missed month (demo
+            setting)
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setOpenModal(true)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#172E47] hover:bg-[#1E3A5A] rounded whitespace-nowrap"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Open RD Account
+        </button>
+      </div>
+
+      <div className="bg-white border border-[#E2DAC6] rounded-md overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#F8F6EF]/80 border-b border-[#E2DAC6] text-[11px] font-semibold text-[#5C6B7C]">
+                <th className="px-4 py-2.5">RD No.</th>
+                <th className="px-4 py-2.5">Member</th>
+                <th className="px-4 py-2.5">Monthly / Tenure</th>
+                <th className="px-4 py-2.5">Progress</th>
+                <th className="px-4 py-2.5 text-right">Deposited</th>
+                <th className="px-4 py-2.5 text-right">Maturity Est.</th>
+                <th className="px-4 py-2.5">Maturity Date</th>
+                <th className="px-4 py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EFECE4] text-xs">
+              {db.rdAccounts.map((rd) => {
+                const member = db.members.find((m) => m.id === rd.memberId);
+                const paid = rd.installments.filter((i) => i.status === 'Paid').length;
+                const missed = rd.installments.filter((i) => i.status === 'Missed').length;
+                return (
+                  <tr key={rd.id} className="hover:bg-[#F8F6EF]/50 transition-colors">
+                    <td className="px-4 py-3 font-mono text-[#172E47] whitespace-nowrap">
+                      {rd.accountNumber}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <p className="font-medium text-[#172E47]">{member?.fullName ?? rd.memberId}</p>
+                      <p className="font-mono text-[11px] text-[#5C6B7C]">{rd.memberId}</p>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="font-mono">{formatINR(rd.monthlyAmount)}</span> ·{' '}
+                      {rd.tenureMonths}M ({rd.interestRate}%)
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="tabular-nums text-[#172E47]">
+                        {paid}/{rd.tenureMonths} paid
+                      </span>
+                      {missed > 0 && (
+                        <span className="ml-2 text-[#991B1B] font-medium">· {missed} missed</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-[#172E47] tabular-nums">
+                      {formatINR(rd.totalDeposited)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-[#166534] tabular-nums">
+                      {formatINR(rd.maturityAmount)}
+                    </td>
+                    <td className="px-4 py-3 text-[#5C6B7C] whitespace-nowrap">
+                      {formatDate(rd.maturityDate)}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedRD(rd)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white bg-[#172E47] rounded hover:bg-[#1E3A5A]"
+                        >
+                          <CalendarCheck className="w-3 h-3" />
+                          Instalments
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => printRDReceipt(rd)}
+                          title="RD Receipt"
+                          className="p-1.5 text-[#8C6D2E] hover:bg-[#F8F6EF] rounded"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Open RD Modal */}
+      <Modal
+        open={openModal}
+        onClose={() => setOpenModal(false)}
+        title="Open New Recurring Deposit"
+        size="md"
+      >
+        <form onSubmit={handleOpenRD} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Select Member *</label>
+            <select
+              value={memberId}
+              onChange={(e) => setMemberId(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+            >
+              {db.members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.id} — {m.fullName}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3.5">
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Monthly Instalment (INR)
+              </label>
+              <input
+                type="number"
+                min={100}
+                required
+                value={monthlyAmount}
+                onChange={(e) => setMonthlyAmount(e.target.value)}
+                className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Tenure (Months)</label>
+              <select
+                value={tenureMonths}
+                onChange={(e) => setTenureMonths(e.target.value)}
+                className="w-full px-3 py-2 bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+              >
+                <option value="12">12 Months</option>
+                <option value="24">24 Months</option>
+                <option value="36">36 Months</option>
+                <option value="60">60 Months</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Interest Rate (% p.a. Demo)
+              </label>
+              <input
+                type="number"
+                step="0.05"
+                min={1}
+                max={20}
+                value={rate}
+                onChange={(e) => setRate(e.target.value)}
+                className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Start Date</label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+          </div>
+          <div className="p-4 bg-[#F8F6EF] border border-[#E2DAC6] rounded flex items-center justify-between">
+            <div>
+              <p className="text-[11px] text-[#5C6B7C]">Total Principal</p>
+              <p className="font-mono font-semibold text-[#172E47] tabular-nums">
+                {formatINR((Number(monthlyAmount) || 0) * (Number(tenureMonths) || 12))}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[11px] text-[#5C6B7C]">Estimated Maturity (Demo)</p>
+              <p className="font-mono text-base font-semibold text-[#8C6D2E] tabular-nums">
+                {formatINR(calcMaturity)}
+              </p>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setOpenModal(false)}
+              className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 bg-[#172E47] text-white font-medium rounded hover:bg-[#1E3A5A]"
+            >
+              Open RD & Collect #1
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Instalment Schedule & Collection Modal */}
+      <Modal
+        open={!!activeRD}
+        onClose={() => setSelectedRD(null)}
+        title={`RD Instalment Schedule · ${activeRD?.accountNumber ?? ''}`}
+        subtitle={
+          activeRD
+            ? `Monthly: ${formatINR(activeRD.monthlyAmount)} · Paid so far: ${formatINR(
+                activeRD.totalDeposited
+              )} · Penalty paid: ${formatINR(activeRD.penaltyPaid)}`
+            : ''
+        }
+        size="lg"
+      >
+        {activeRD && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#F8F6EF] border-b border-[#E2DAC6] text-[11px] font-semibold text-[#5C6B7C]">
+                  <th className="px-3 py-2">#</th>
+                  <th className="px-3 py-2">Due Date</th>
+                  <th className="px-3 py-2 text-right">Amount</th>
+                  <th className="px-3 py-2 text-right">Penalty</th>
+                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-2">Paid Date / Ref</th>
+                  <th className="px-3 py-2 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFECE4]">
+                {activeRD.installments.map((inst) => (
+                  <tr key={inst.number}>
+                    <td className="px-3 py-2 font-mono">{inst.number}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{formatDate(inst.dueDate)}</td>
+                    <td className="px-3 py-2 text-right font-mono tabular-nums">
+                      {formatINR(inst.amount)}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono text-[#991B1B] tabular-nums">
+                      {inst.penalty > 0 ? formatINR(inst.penalty) : '—'}
+                    </td>
+                    <td className="px-3 py-2">
+                      <StatusText status={inst.status} />
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[11px] text-[#5C6B7C] whitespace-nowrap">
+                      {inst.paidDate ? formatDate(inst.paidDate) : '—'}
+                      {inst.transactionId ? ` · ${inst.transactionId}` : ''}
+                    </td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      {inst.status !== 'Paid' && (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const txn = collectRDInstallment(
+                                activeRD.id,
+                                inst.number,
+                                inst.status === 'Missed'
+                              );
+                              if (txn) {
+                                notify(
+                                  `Collected instalment #${inst.number} (${formatINR(txn.amount)}).`
+                                );
+                              }
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-medium text-white bg-[#172E47] rounded hover:bg-[#1E3A5A]"
+                          >
+                            Collect{inst.status === 'Missed' ? ' + Penalty' : ''}
+                          </button>
+                          {inst.status === 'Pending' && (
+                            <button
+                              type="button"
+                              onClick={() => markRDInstallmentMissed(activeRD.id, inst.number)}
+                              title="Mark as missed"
+                              className="p-1 text-[#991B1B] hover:bg-[#FEF2F2] rounded"
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Modal>
+
+      <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
+    </div>
+  );
+};

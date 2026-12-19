@@ -1,0 +1,777 @@
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Upload, FileText, Wallet, ArrowLeft, ShieldAlert } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { KycStatus, Member, MemberStatus, MembershipType } from '../../types';
+import { nextMemberId } from '../../services/storage';
+import { todayISO } from '../../services/format';
+
+interface AddMemberPageProps {
+  onComplete: () => void;
+  onOpenSavings: (memberId: string) => void;
+}
+
+interface PreviewMap {
+  aadhaar?: { name: string; url: string; isImage: boolean };
+  pan?: { name: string; url: string; isImage: boolean };
+  addressProof?: { name: string; url: string; isImage: boolean };
+  photo?: { name: string; url: string; isImage: boolean };
+  signature?: { name: string; url: string; isImage: boolean };
+}
+
+export const AddMemberPage: React.FC<AddMemberPageProps> = ({
+  onComplete,
+  onOpenSavings,
+}) => {
+  const { db, registerMember, notify } = useApp();
+  const previewMemberId = nextMemberId(db).id;
+
+  const [createdMember, setCreatedMember] = useState<Member | null>(null);
+  const [createdPassword, setCreatedPassword] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [previews, setPreviews] = useState<PreviewMap>({});
+
+  // Cleanup ObjectURLs on unmount
+  useEffect(() => {
+    return () => {
+      Object.values(previews).forEach((p) => p && URL.revokeObjectURL(p.url));
+    };
+  }, [previews]);
+
+  const [form, setForm] = useState({
+    // A. Personal
+    fullName: '',
+    fatherOrSpouseName: '',
+    dob: '1990-01-15',
+    gender: 'Male' as 'Male' | 'Female' | 'Other',
+    maritalStatus: 'Married' as 'Single' | 'Married' | 'Widowed' | 'Divorced',
+    occupation: '',
+    annualIncome: '450000',
+    // B. Contact
+    mobile: '',
+    altMobile: '',
+    email: '',
+    houseNo: '',
+    street: '',
+    area: '',
+    city: 'Jaipur',
+    state: 'Rajasthan',
+    pinCode: '',
+    // C. KYC (synthetic)
+    aadhaarNumber: '',
+    panNumber: '',
+    kycStatus: KycStatus.Verified,
+    // D. Nominee
+    nomineeName: '',
+    nomineeRelationship: 'Spouse',
+    nomineeDob: '1992-05-10',
+    nomineeGender: 'Female' as 'Male' | 'Female' | 'Other',
+    nomineeMobile: '',
+    nomineeAddress: '',
+    // E. Membership
+    membershipType: MembershipType.Individual,
+    joiningDate: todayISO(),
+    status: MemberStatus.Active,
+    // F. Login
+    password: '',
+    confirmPassword: '',
+  });
+
+  const handleFile = (key: keyof PreviewMap, file: File | null) => {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setErrors((p) => ({ ...p, [key]: 'File must be under 5 MB.' }));
+      return;
+    }
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+    if (!allowed.includes(file.type)) {
+      setErrors((p) => ({ ...p, [key]: 'Only JPG, PNG, WebP, or PDF allowed.' }));
+      return;
+    }
+    setErrors((p) => {
+      const next = { ...p };
+      delete next[key];
+      return next;
+    });
+    if (previews[key]) URL.revokeObjectURL(previews[key]!.url);
+    setPreviews((p) => ({
+      ...p,
+      [key]: {
+        name: file.name,
+        url: URL.createObjectURL(file),
+        isImage: file.type.startsWith('image/'),
+      },
+    }));
+  };
+
+  const validate = (): boolean => {
+    const e: Record<string, string> = {};
+    if (form.fullName.trim().length < 2) e.fullName = 'Enter member full name.';
+    if (!form.fatherOrSpouseName.trim()) e.fatherOrSpouseName = 'Required.';
+    if (!/^\d{10}$/.test(form.mobile.trim())) e.mobile = 'Enter a valid 10-digit mobile number.';
+    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
+      e.email = 'Invalid email format.';
+    }
+    if (!form.houseNo.trim() || !form.city.trim()) e.address = 'House number and city are required.';
+    if (!/^\d{6}$/.test(form.pinCode.trim())) e.pinCode = 'Enter 6-digit PIN code.';
+    if (!/^\d{12}$/.test(form.aadhaarNumber.replace(/\s/g, ''))) {
+      e.aadhaarNumber = 'Enter 12-digit synthetic Aadhaar number.';
+    }
+    if (!/^[A-Z]{5}\d{4}[A-Z]$/i.test(form.panNumber.trim())) {
+      e.panNumber = 'Enter valid synthetic PAN format (e.g. DEMOP1234K).';
+    }
+    if (!form.nomineeName.trim()) e.nomineeName = 'Nominee full name required.';
+    if (!/^\d{10}$/.test(form.nomineeMobile.trim())) {
+      e.nomineeMobile = 'Enter 10-digit nominee mobile.';
+    }
+    if (form.password.length < 6) e.password = 'Minimum 6 characters.';
+    if (form.password !== form.confirmPassword) e.confirmPassword = 'Passwords do not match.';
+
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validate()) {
+      notify('Please fix the highlighted fields.', 'error');
+      return;
+    }
+
+    const member = registerMember(
+      {
+        fullName: form.fullName.trim(),
+        fatherOrSpouseName: form.fatherOrSpouseName.trim(),
+        dob: form.dob,
+        gender: form.gender,
+        maritalStatus: form.maritalStatus,
+        occupation: form.occupation.trim() || 'Self-Employed',
+        annualIncome: Number(form.annualIncome) || 0,
+        mobile: form.mobile.trim(),
+        altMobile: form.altMobile.trim() || undefined,
+        email: form.email.trim() || undefined,
+        houseNo: form.houseNo.trim(),
+        street: form.street.trim(),
+        area: form.area.trim(),
+        city: form.city.trim(),
+        state: form.state.trim(),
+        pinCode: form.pinCode.trim(),
+        aadhaarNumber: form.aadhaarNumber.replace(/\s/g, ''),
+        panNumber: form.panNumber.trim().toUpperCase(),
+        kycStatus: form.kycStatus,
+        kycDocs: {
+          aadhaarFileName: previews.aadhaar ? `ref_${previews.aadhaar.name}` : undefined,
+          panFileName: previews.pan ? `ref_${previews.pan.name}` : undefined,
+          addressProofFileName: previews.addressProof
+            ? `ref_${previews.addressProof.name}`
+            : undefined,
+          photoFileName: previews.photo ? `ref_${previews.photo.name}` : undefined,
+          signatureFileName: previews.signature ? `ref_${previews.signature.name}` : undefined,
+        },
+        nominee: {
+          fullName: form.nomineeName.trim(),
+          relationship: form.nomineeRelationship,
+          dob: form.nomineeDob,
+          gender: form.nomineeGender,
+          mobile: form.nomineeMobile.trim(),
+          address:
+            form.nomineeAddress.trim() ||
+            `${form.houseNo}, ${form.street}, ${form.city}, ${form.state} - ${form.pinCode}`,
+        },
+        membershipType: form.membershipType,
+        joiningDate: form.joiningDate,
+        status: form.status,
+      },
+      form.password
+    );
+
+    setCreatedPassword(form.password);
+    setCreatedMember(member);
+    notify(`Member ${member.id} registered successfully.`);
+  };
+
+  if (createdMember) {
+    return (
+      <div className="max-w-2xl mx-auto bg-white border border-[#E2DAC6] rounded-md p-8 text-center animate-fade-in">
+        <div className="w-14 h-14 mx-auto rounded-md bg-[#F8F6EF] border border-[#B99A55] flex items-center justify-center text-[#166534] mb-4">
+          <CheckCircle2 className="w-7 h-7" />
+        </div>
+        <h2 className="font-serif-heading text-2xl font-semibold text-[#172E47]">
+          Member Registration Complete
+        </h2>
+        <p className="text-sm text-[#5C6B7C] mt-1.5">
+          Member profile and Mobile Banking login credentials have been created.
+        </p>
+
+        <div className="mt-6 text-left bg-[#F8F6EF] border border-[#E2DAC6] rounded p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <p className="text-[#5C6B7C]">Member ID</p>
+            <p className="font-mono text-sm font-semibold text-[#172E47]">{createdMember.id}</p>
+          </div>
+          <div>
+            <p className="text-[#5C6B7C]">Full Name</p>
+            <p className="text-sm font-semibold text-[#172E47]">{createdMember.fullName}</p>
+          </div>
+          <div>
+            <p className="text-[#5C6B7C]">Mobile Banking Password</p>
+            <p className="font-mono text-sm font-semibold text-[#8C6D2E]">{createdPassword}</p>
+          </div>
+          <div>
+            <p className="text-[#5C6B7C]">Membership Type & KYC</p>
+            <p className="text-sm text-[#172E47]">
+              {createdMember.membershipType} · {createdMember.kycStatus}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => onOpenSavings(createdMember.id)}
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#172E47] hover:bg-[#1E3A5A] rounded"
+          >
+            <Wallet className="w-4 h-4" />
+            Open Savings Account Now
+          </button>
+          <button
+            type="button"
+            onClick={onComplete}
+            className="px-5 py-2.5 text-sm font-medium text-[#172E47] bg-white border border-[#DED8C9] hover:bg-[#F8F6EF] rounded"
+          >
+            View All Members
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const inputCls = (err?: string) =>
+    `w-full px-3 py-2 text-xs bg-white border rounded text-[#172E47] focus:outline-none focus:border-[#172E47] ${
+      err ? 'border-[#DC2626]' : 'border-[#D8D1C0]'
+    }`;
+
+  const uploadCards: { key: keyof PreviewMap; label: string; accept: string }[] = [
+    { key: 'aadhaar', label: 'Aadhaar Document', accept: 'image/*,.pdf' },
+    { key: 'pan', label: 'PAN Document', accept: 'image/*,.pdf' },
+    { key: 'addressProof', label: 'Address Proof', accept: 'image/*,.pdf' },
+    { key: 'photo', label: 'Member Photograph', accept: 'image/*' },
+    { key: 'signature', label: 'Signature', accept: 'image/*' },
+  ];
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-5 max-w-5xl">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onComplete}
+            className="p-2 text-[#172E47] bg-white border border-[#E2DAC6] rounded hover:bg-[#F8F6EF]"
+            aria-label="Back to members"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div>
+            <h2 className="font-serif-heading text-xl font-semibold text-[#172E47]">
+              New Member Registration
+            </h2>
+            <p className="text-xs text-[#5C6B7C]">
+              Auto-assigned Member ID:{' '}
+              <span className="font-mono font-semibold text-[#8C6D2E]">{previewMemberId}</span>
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Synthetic Notice */}
+      <div className="flex items-start gap-2.5 px-4 py-3 bg-[#EFE7D3]/50 border border-[#B99A55]/40 rounded text-xs text-[#172E47]">
+        <ShieldAlert className="w-4 h-4 text-[#8C6D2E] shrink-0 mt-0.5" />
+        <span>
+          <strong>Synthetic Data Only:</strong> Enter fictional details for prototype testing.
+          Uploaded files are previewed in-memory only and never persisted in LocalStorage.
+        </span>
+      </div>
+
+      {/* A. Personal Details */}
+      <section className="bg-white border border-[#E2DAC6] rounded-md p-5">
+        <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-3 mb-4 border-b border-[#EFECE4]">
+          A. Personal Details
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Full Name *</label>
+            <input
+              type="text"
+              value={form.fullName}
+              onChange={(e) => setForm((p) => ({ ...p, fullName: e.target.value }))}
+              placeholder="e.g. Suresh Narayan Joshi"
+              className={inputCls(errors.fullName)}
+            />
+            {errors.fullName && <p className="text-[11px] text-[#DC2626] mt-1">{errors.fullName}</p>}
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">
+              Father's / Spouse Name *
+            </label>
+            <input
+              type="text"
+              value={form.fatherOrSpouseName}
+              onChange={(e) => setForm((p) => ({ ...p, fatherOrSpouseName: e.target.value }))}
+              className={inputCls(errors.fatherOrSpouseName)}
+            />
+            {errors.fatherOrSpouseName && (
+              <p className="text-[11px] text-[#DC2626] mt-1">{errors.fatherOrSpouseName}</p>
+            )}
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Date of Birth</label>
+            <input
+              type="date"
+              value={form.dob}
+              onChange={(e) => setForm((p) => ({ ...p, dob: e.target.value }))}
+              className={inputCls()}
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Gender</label>
+            <select
+              value={form.gender}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, gender: e.target.value as 'Male' | 'Female' | 'Other' }))
+              }
+              className={inputCls()}
+            >
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Marital Status</label>
+            <select
+              value={form.maritalStatus}
+              onChange={(e) =>
+                setForm((p) => ({
+                  ...p,
+                  maritalStatus: e.target.value as 'Single' | 'Married' | 'Widowed' | 'Divorced',
+                }))
+              }
+              className={inputCls()}
+            >
+              <option value="Single">Single</option>
+              <option value="Married">Married</option>
+              <option value="Widowed">Widowed</option>
+              <option value="Divorced">Divorced</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Occupation</label>
+            <input
+              type="text"
+              value={form.occupation}
+              onChange={(e) => setForm((p) => ({ ...p, occupation: e.target.value }))}
+              placeholder="Merchant, Teacher, etc."
+              className={inputCls()}
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Annual Income (INR)</label>
+            <input
+              type="number"
+              min={0}
+              value={form.annualIncome}
+              onChange={(e) => setForm((p) => ({ ...p, annualIncome: e.target.value }))}
+              className={`${inputCls()} font-mono tabular-nums`}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* B. Contact Details */}
+      <section className="bg-white border border-[#E2DAC6] rounded-md p-5">
+        <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-3 mb-4 border-b border-[#EFECE4]">
+          B. Contact Details
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Mobile Number *</label>
+            <input
+              type="tel"
+              maxLength={10}
+              value={form.mobile}
+              onChange={(e) => setForm((p) => ({ ...p, mobile: e.target.value }))}
+              placeholder="9829000000"
+              className={`${inputCls(errors.mobile)} font-mono`}
+            />
+            {errors.mobile && <p className="text-[11px] text-[#DC2626] mt-1">{errors.mobile}</p>}
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Alternate Mobile</label>
+            <input
+              type="tel"
+              maxLength={10}
+              value={form.altMobile}
+              onChange={(e) => setForm((p) => ({ ...p, altMobile: e.target.value }))}
+              className={`${inputCls()} font-mono`}
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Email</label>
+            <input
+              type="email"
+              value={form.email}
+              onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+              className={inputCls(errors.email)}
+            />
+            {errors.email && <p className="text-[11px] text-[#DC2626] mt-1">{errors.email}</p>}
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">House Number *</label>
+            <input
+              type="text"
+              value={form.houseNo}
+              onChange={(e) => setForm((p) => ({ ...p, houseNo: e.target.value }))}
+              className={inputCls(errors.address)}
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Street</label>
+            <input
+              type="text"
+              value={form.street}
+              onChange={(e) => setForm((p) => ({ ...p, street: e.target.value }))}
+              className={inputCls()}
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Area / Locality</label>
+            <input
+              type="text"
+              value={form.area}
+              onChange={(e) => setForm((p) => ({ ...p, area: e.target.value }))}
+              className={inputCls()}
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">City *</label>
+            <input
+              type="text"
+              value={form.city}
+              onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
+              className={inputCls(errors.address)}
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">State</label>
+            <input
+              type="text"
+              value={form.state}
+              onChange={(e) => setForm((p) => ({ ...p, state: e.target.value }))}
+              className={inputCls()}
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">PIN Code *</label>
+            <input
+              type="text"
+              maxLength={6}
+              value={form.pinCode}
+              onChange={(e) => setForm((p) => ({ ...p, pinCode: e.target.value }))}
+              placeholder="302001"
+              className={`${inputCls(errors.pinCode)} font-mono`}
+            />
+            {errors.pinCode && <p className="text-[11px] text-[#DC2626] mt-1">{errors.pinCode}</p>}
+          </div>
+        </div>
+      </section>
+
+      {/* C. KYC Details */}
+      <section className="bg-white border border-[#E2DAC6] rounded-md p-5">
+        <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-3 mb-4 border-b border-[#EFECE4]">
+          C. KYC Details (Synthetic Reference Only)
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs mb-4">
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">
+              Synthetic Aadhaar Number *
+            </label>
+            <input
+              type="text"
+              maxLength={12}
+              value={form.aadhaarNumber}
+              onChange={(e) => setForm((p) => ({ ...p, aadhaarNumber: e.target.value }))}
+              placeholder="900010001234"
+              className={`${inputCls(errors.aadhaarNumber)} font-mono`}
+            />
+            {errors.aadhaarNumber && (
+              <p className="text-[11px] text-[#DC2626] mt-1">{errors.aadhaarNumber}</p>
+            )}
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Synthetic PAN Number *</label>
+            <input
+              type="text"
+              maxLength={10}
+              value={form.panNumber}
+              onChange={(e) => setForm((p) => ({ ...p, panNumber: e.target.value.toUpperCase() }))}
+              placeholder="DEMOP1234K"
+              className={`${inputCls(errors.panNumber)} font-mono uppercase`}
+            />
+            {errors.panNumber && (
+              <p className="text-[11px] text-[#DC2626] mt-1">{errors.panNumber}</p>
+            )}
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Initial KYC Status</label>
+            <select
+              value={form.kycStatus}
+              onChange={(e) => setForm((p) => ({ ...p, kycStatus: e.target.value as KycStatus }))}
+              className={inputCls()}
+            >
+              <option value={KycStatus.Verified}>Verified</option>
+              <option value={KycStatus.Pending}>Pending</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          {uploadCards.map((card) => {
+            const p = previews[card.key];
+            return (
+              <label
+                key={card.key}
+                className="flex flex-col items-center justify-center p-3 border border-dashed border-[#C9C1AD] hover:border-[#B99A55] bg-[#F8F6EF]/60 rounded cursor-pointer text-center min-h-[112px] transition-colors"
+              >
+                <input
+                  type="file"
+                  accept={card.accept}
+                  className="hidden"
+                  onChange={(e) => handleFile(card.key, e.target.files?.[0] ?? null)}
+                />
+                {p ? (
+                  p.isImage ? (
+                    <img
+                      src={p.url}
+                      alt={card.label}
+                      className="w-14 h-14 object-cover rounded border border-[#E2DAC6] mb-1.5"
+                    />
+                  ) : (
+                    <FileText className="w-7 h-7 text-[#172E47] mb-1.5" />
+                  )
+                ) : (
+                  <Upload className="w-5 h-5 text-[#B99A55] mb-1.5" />
+                )}
+                <span className="text-[11px] font-medium text-[#172E47] leading-tight">
+                  {card.label}
+                </span>
+                <span className="text-[10px] text-[#5C6B7C] truncate max-w-full mt-0.5">
+                  {p ? p.name : 'Preview only'}
+                </span>
+                {errors[card.key] && (
+                  <span className="text-[10px] text-[#DC2626] mt-0.5">{errors[card.key]}</span>
+                )}
+              </label>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* D. Nominee Details */}
+      <section className="bg-white border border-[#E2DAC6] rounded-md p-5">
+        <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-3 mb-4 border-b border-[#EFECE4]">
+          D. Nominee Details
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Nominee Full Name *</label>
+            <input
+              type="text"
+              value={form.nomineeName}
+              onChange={(e) => setForm((p) => ({ ...p, nomineeName: e.target.value }))}
+              className={inputCls(errors.nomineeName)}
+            />
+            {errors.nomineeName && (
+              <p className="text-[11px] text-[#DC2626] mt-1">{errors.nomineeName}</p>
+            )}
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Relationship</label>
+            <select
+              value={form.nomineeRelationship}
+              onChange={(e) => setForm((p) => ({ ...p, nomineeRelationship: e.target.value }))}
+              className={inputCls()}
+            >
+              <option value="Spouse">Spouse</option>
+              <option value="Son">Son</option>
+              <option value="Daughter">Daughter</option>
+              <option value="Father">Father</option>
+              <option value="Mother">Mother</option>
+              <option value="Brother">Brother</option>
+              <option value="Sister">Sister</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Date of Birth</label>
+            <input
+              type="date"
+              value={form.nomineeDob}
+              onChange={(e) => setForm((p) => ({ ...p, nomineeDob: e.target.value }))}
+              className={inputCls()}
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Gender</label>
+            <select
+              value={form.nomineeGender}
+              onChange={(e) =>
+                setForm((p) => ({
+                  ...p,
+                  nomineeGender: e.target.value as 'Male' | 'Female' | 'Other',
+                }))
+              }
+              className={inputCls()}
+            >
+              <option value="Female">Female</option>
+              <option value="Male">Male</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Nominee Mobile *</label>
+            <input
+              type="tel"
+              maxLength={10}
+              value={form.nomineeMobile}
+              onChange={(e) => setForm((p) => ({ ...p, nomineeMobile: e.target.value }))}
+              className={`${inputCls(errors.nomineeMobile)} font-mono`}
+            />
+            {errors.nomineeMobile && (
+              <p className="text-[11px] text-[#DC2626] mt-1">{errors.nomineeMobile}</p>
+            )}
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Nominee Address</label>
+            <input
+              type="text"
+              value={form.nomineeAddress}
+              onChange={(e) => setForm((p) => ({ ...p, nomineeAddress: e.target.value }))}
+              placeholder="Leave blank to copy member address"
+              className={inputCls()}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* E & F. Membership + Login Details */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section className="bg-white border border-[#E2DAC6] rounded-md p-5">
+          <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-3 mb-4 border-b border-[#EFECE4]">
+            E. Membership Details
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Auto-generated ID</label>
+              <input
+                type="text"
+                readOnly
+                value={previewMemberId}
+                className="w-full px-3 py-2 bg-[#F8F6EF] border border-[#E2DAC6] rounded font-mono font-semibold text-[#8C6D2E]"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Membership Type</label>
+              <select
+                value={form.membershipType}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, membershipType: e.target.value as MembershipType }))
+                }
+                className={inputCls()}
+              >
+                <option value={MembershipType.Individual}>Individual</option>
+                <option value={MembershipType.Joint}>Joint</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Joining Date</label>
+              <input
+                type="date"
+                value={form.joiningDate}
+                onChange={(e) => setForm((p) => ({ ...p, joiningDate: e.target.value }))}
+                className={inputCls()}
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Status</label>
+              <select
+                value={form.status}
+                onChange={(e) => setForm((p) => ({ ...p, status: e.target.value as MemberStatus }))}
+                className={inputCls()}
+              >
+                <option value={MemberStatus.Active}>Active</option>
+                <option value={MemberStatus.Inactive}>Inactive</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <section className="bg-white border border-[#E2DAC6] rounded-md p-5">
+          <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-3 mb-4 border-b border-[#EFECE4]">
+            F. Member Mobile Banking Login
+          </h3>
+          <div className="space-y-3 text-xs">
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Login Member ID</label>
+              <input
+                type="text"
+                readOnly
+                value={previewMemberId}
+                className="w-full px-3 py-2 bg-[#F8F6EF] border border-[#E2DAC6] rounded font-mono text-[#172E47]"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-medium text-[#172E47] mb-1">Initial Password *</label>
+                <input
+                  type="password"
+                  value={form.password}
+                  onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
+                  placeholder="Min 6 characters"
+                  className={inputCls(errors.password)}
+                />
+                {errors.password && (
+                  <p className="text-[11px] text-[#DC2626] mt-1">{errors.password}</p>
+                )}
+              </div>
+              <div>
+                <label className="block font-medium text-[#172E47] mb-1">Confirm Password *</label>
+                <input
+                  type="password"
+                  value={form.confirmPassword}
+                  onChange={(e) => setForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+                  className={inputCls(errors.confirmPassword)}
+                />
+                {errors.confirmPassword && (
+                  <p className="text-[11px] text-[#DC2626] mt-1">{errors.confirmPassword}</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div className="flex items-center justify-end gap-3 pt-2">
+        <button
+          type="button"
+          onClick={onComplete}
+          className="px-5 py-2.5 text-sm font-medium text-[#172E47] bg-white border border-[#DED8C9] hover:bg-[#F8F6EF] rounded"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          className="px-6 py-2.5 text-sm font-semibold text-white bg-[#172E47] hover:bg-[#1E3A5A] rounded"
+        >
+          Register Member
+        </button>
+      </div>
+    </form>
+  );
+};
