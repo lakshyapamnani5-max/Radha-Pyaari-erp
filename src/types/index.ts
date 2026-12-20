@@ -66,7 +66,8 @@ export interface AuthSession {
 export interface MemberCredentials {
   memberId: string;
   email: string;
-  password: string;
+  authUid?: string;
+  password?: string;
   firstLoginCompleted: boolean;
   createdAt: string;
 }

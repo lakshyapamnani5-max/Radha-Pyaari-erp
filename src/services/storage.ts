@@ -175,7 +175,11 @@ export function loadDatabase(): AppDatabase {
 }
 
 export function saveDatabase(db: AppDatabase): void {
-  localStorage.setItem(DB_KEY, JSON.stringify(db));
+  try {
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+  } catch {
+    // Ignore storage quota or sandboxed iframe access errors
+  }
 }
 
 export function loadSession(): AuthSession | null {
@@ -188,10 +192,14 @@ export function loadSession(): AuthSession | null {
 }
 
 export function saveSession(session: AuthSession | null): void {
-  if (!session) {
-    localStorage.removeItem(SESSION_KEY);
-  } else {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  try {
+    if (!session) {
+      localStorage.removeItem(SESSION_KEY);
+    } else {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    }
+  } catch {
+    // Ignore storage access errors
   }
 }
 

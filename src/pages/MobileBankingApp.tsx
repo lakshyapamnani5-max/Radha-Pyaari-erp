@@ -64,7 +64,7 @@ export const MobileBankingApp: React.FC = () => {
     };
   }, [db, session?.userId]);
 
-  const handleFirstTimeSave = (e: React.FormEvent) => {
+  const handleFirstTimeSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (newPwd.length < 6) {
       notify('New password must be at least 6 characters.', 'error');
@@ -74,14 +74,17 @@ export const MobileBankingApp: React.FC = () => {
       notify('Passwords do not match.', 'error');
       return;
     }
-    if (member) completeMemberPasswordChange(member.id, newPwd);
+    if (member) {
+      const res = await completeMemberPasswordChange(member.id, newPwd);
+      if (!res.ok) return;
+    }
     setShowFirstTimeModal(false);
     setNewPwd('');
     setConfirmPwd('');
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     notify('Signed out.', 'info');
     navigate('/login', { replace: true });
   };
@@ -93,7 +96,9 @@ export const MobileBankingApp: React.FC = () => {
           <p className="font-serif-heading text-lg font-semibold text-[#112C48]">
             Member record unavailable
           </p>
-          <p className="text-xs text-[#5C6B7C] mt-1">Please sign in again with a valid Member ID.</p>
+          <p className="text-xs text-[#5C6B7C] mt-1">
+            Please sign in again with your registered email address and password.
+          </p>
           <button
             type="button"
             onClick={handleLogout}

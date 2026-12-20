@@ -1,4 +1,4 @@
-import { ref, onValue, set } from 'firebase/database';
+import { ref, get, onValue, set } from 'firebase/database';
 import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 import { rtdb, firestore } from '../firebase';
 import { AppDatabase, FDScheme, RDAccount, RDInstallment } from '../types';
@@ -75,6 +75,13 @@ export function normalizeDatabase(raw: unknown): AppDatabase {
  */
 function sanitizeForRTDB<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
+}
+
+export async function fetchDatabaseFromRTDB(): Promise<AppDatabase | null> {
+  const dbRef = ref(rtdb, RTDB_ROOT_PATH);
+  const snapshot = await get(dbRef);
+  if (!snapshot.exists()) return null;
+  return normalizeDatabase(snapshot.val());
 }
 
 export async function pushDatabaseToRTDB(db: AppDatabase): Promise<void> {

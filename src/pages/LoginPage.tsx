@@ -39,13 +39,12 @@ export const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
 
-  const handleMemberSubmit = (e: React.FormEvent) => {
+  const handleMemberSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-
-    window.setTimeout(() => {
-      const res = loginMember(memberEmail.trim(), memberPassword);
+    try {
+      const res = await loginMember(memberEmail.trim(), memberPassword);
       if (res.ok) {
         notify(
           res.firstTime
@@ -59,25 +58,26 @@ export const LoginPage: React.FC = () => {
       } else {
         setError(res.error || 'Authentication failed.');
       }
+    } finally {
       setLoading(false);
-    }, 150);
+    }
   };
 
-  const handleAdminSubmit = (e: React.FormEvent) => {
+  const handleAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-
-    window.setTimeout(() => {
-      const res = loginAdmin(email, adminPassword);
+    try {
+      const res = await loginAdmin(email, adminPassword);
       if (res.ok) {
         notify('Welcome back, Administrator.');
         navigate('/admin', { replace: true });
       } else {
         setError(res.error || 'Authentication failed.');
       }
+    } finally {
       setLoading(false);
-    }, 150);
+    }
   };
 
   const handleBiometricDemo = () => {

@@ -32,13 +32,36 @@ import {
   saveSession,
 } from '../services/storage';
 import { addMonthsISO, todayISO } from '../services/format';
-import { initAnalytics } from '../firebase';
-import { pushDatabaseToRTDB, subscribeDatabaseFromRTDB } from '../services/firebaseSync';
+import {
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut as firebaseSignOut,
+  updatePassword,
+  User,
+} from 'firebase/auth';
+import {
+  auth,
+  createMemberAuthUser,
+  formatFirebaseAuthError,
+  initAnalytics,
+} from '../firebase';
+import {
+  fetchDatabaseFromRTDB,
+  pushDatabaseToRTDB,
+  subscribeDatabaseFromRTDB,
+} from '../services/firebaseSync';
 
 export interface ToastItem {
   id: string;
   message: string;
   type: 'success' | 'error' | 'info';
+}
+
+interface RegisterMemberResult {
+  ok: boolean;
+  member?: Member;
+  error?: string;
 }
 
 interface AppContextValue {
@@ -49,16 +72,22 @@ interface AppContextValue {
   dismissToast: (id: string) => void;
 
   // Auth
-  loginAdmin: (email: string, password: string) => { ok: boolean; error?: string };
-  loginMember: (email: string, password: string) => { ok: boolean; error?: string; firstTime?: boolean };
-  completeMemberPasswordChange: (memberId: string, newPassword: string) => void;
-  logout: () => void;
+  loginAdmin: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  loginMember: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string; firstTime?: boolean }>;
+  completeMemberPasswordChange: (
+    memberId: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  logout: () => Promise<void>;
 
   // Members
   registerMember: (
     data: Omit<Member, 'id' | 'createdAt' | 'avatarColor'>,
     initialPassword: string
-  ) => Member;
+  ) => Promise<RegisterMemberResult>;
   updateMember: (memberId: string, updates: Partial<Member>) => void;
   toggleMemberStatus: (memberId: string) => void;
 
@@ -129,8 +158,8 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
   const [session, setSession] = useState<AuthSession | null>(() => loadSession());
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const rtdbInitErrorShownRef = useRef(false);
   const rtdbSeedAttemptedRef = useRef(false);
   const dbRef = useRef(db);
   dbRef.current = db;
@@ -139,12 +168,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveDatabase(db);
   }, [db]);
 
+  // Track Firebase Auth state & initialize Analytics
+  useEffect(() => {
+    void initAnalytics();
+    const unsubAuth = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+    });
+    return () => unsubAuth();
+  }, []);
+
   // Sync changes across browser tabs if Admin ERP and Mobile Banking are opened side-by-side
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'radha_pyaari_erp_db_v2' && e.newValue) {
         try {
-          setDb(JSON.parse(e.newValue));
+          const parsed = JSON.parse(e.newValue) as AppDatabase;
+          dbRef.current = parsed;
+          setDb(parsed);
         } catch {
           // ignore corrupt external update
         }
@@ -162,72 +202,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3800);
+    }, 4500);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Initialize Firebase Analytics and subscribe to Realtime Database
+  // Subscribe to Firebase Realtime Database once authenticated
   useEffect(() => {
-    void initAnalytics();
+    if (!firebaseUser) return;
+
+    const isAdminUser =
+      (firebaseUser.email ?? '').toLowerCase() === dbRef.current.admin.email.toLowerCase();
 
     const unsubscribe = subscribeDatabaseFromRTDB(
       (remoteDb) => {
-        rtdbInitErrorShownRef.current = false;
         if (remoteDb) {
+          dbRef.current = remoteDb;
           setDb(remoteDb);
           saveDatabase(remoteDb);
-        } else if (!rtdbSeedAttemptedRef.current) {
+        } else if (isAdminUser && !rtdbSeedAttemptedRef.current) {
           rtdbSeedAttemptedRef.current = true;
           pushDatabaseToRTDB(dbRef.current).catch((err) => {
-            if (!rtdbInitErrorShownRef.current) {
-              rtdbInitErrorShownRef.current = true;
-              notify(
-                `Firebase Realtime DB write failed: ${
-                  err instanceof Error ? err.message : 'check database rules'
-                }`,
-                'error'
-              );
-            }
-          });
-        }
-      },
-      (err) => {
-        if (!rtdbInitErrorShownRef.current) {
-          rtdbInitErrorShownRef.current = true;
-          notify(
-            `Firebase Realtime DB sync unavailable (${err.message}). Using local cache.`,
-            'info'
-          );
-        }
-      }
-    );
-
-    return () => unsubscribe();
-  }, [notify]);
-
-  const commitDb = useCallback(
-    (updater: (prev: AppDatabase) => AppDatabase) => {
-      setDb((prev) => {
-        const next = updater(prev);
-        saveDatabase(next);
-        pushDatabaseToRTDB(next).catch((err) => {
-          if (!rtdbInitErrorShownRef.current) {
-            rtdbInitErrorShownRef.current = true;
             notify(
-              `Could not save to Firebase Realtime DB: ${
+              `Firebase Realtime DB write failed: ${
                 err instanceof Error ? err.message : 'check database rules'
               }`,
               'error'
             );
-          }
-        });
-        return next;
+          });
+        }
+      },
+      (err) => {
+        notify(
+          `Firebase Realtime DB read error: ${err.message}. Check RTDB rules in Firebase Console.`,
+          'error'
+        );
+      }
+    );
+
+    return () => unsubscribe();
+  }, [firebaseUser, notify]);
+
+  const commitDbAsync = useCallback(
+    async (updater: (prev: AppDatabase) => AppDatabase): Promise<AppDatabase> => {
+      const next = updater(dbRef.current);
+      dbRef.current = next;
+      setDb(next);
+      saveDatabase(next);
+      await pushDatabaseToRTDB(next);
+      return next;
+    },
+    []
+  );
+
+  const commitDb = useCallback(
+    (updater: (prev: AppDatabase) => AppDatabase) => {
+      commitDbAsync(updater).catch((err) => {
+        notify(
+          `Could not save to Firebase Realtime DB: ${
+            err instanceof Error ? err.message : 'check database rules'
+          }`,
+          'error'
+        );
       });
     },
-    [notify]
+    [commitDbAsync, notify]
   );
 
   const getMemberById = useCallback(
@@ -236,106 +277,234 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   // AUTH
-  const loginAdmin = useCallback(
-    (email: string, password: string) => {
-      const normalized = email.trim().toLowerCase();
-      if (normalized === db.admin.email.toLowerCase() && password === db.admin.password) {
-        const nextSession: AuthSession = {
-          role: UserRole.Admin,
-          userId: 'ADMIN',
-          name: db.admin.name,
-          email: db.admin.email,
-          loggedInAt: new Date().toISOString(),
-        };
-        setSession(nextSession);
-        saveSession(nextSession);
-        return { ok: true };
-      }
-      return { ok: false, error: 'Invalid administrator email or password.' };
-    },
-    [db.admin]
-  );
+  const loginAdmin = useCallback(async (email: string, password: string) => {
+    const normalized = email.trim().toLowerCase();
+    const expectedAdminEmail = dbRef.current.admin.email.toLowerCase();
 
-  const loginMember = useCallback(
-    (email: string, password: string) => {
-      const normalized = email.trim().toLowerCase();
-      const member = db.members.find((m) => (m.email ?? '').trim().toLowerCase() === normalized);
-      if (!member) {
-        return { ok: false, error: 'No member account found for this email address.' };
+    if (normalized !== expectedAdminEmail) {
+      return { ok: false, error: 'This email is not registered as an administrator.' };
+    }
+
+    try {
+      await signInWithEmailAndPassword(auth, normalized, password);
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      // Auto-create the default admin account in Firebase Auth if it doesn't exist yet
+      if (
+        (code === 'auth/user-not-found' || code === 'auth/invalid-credential') &&
+        password === dbRef.current.admin.password
+      ) {
+        try {
+          await createUserWithEmailAndPassword(auth, normalized, password);
+        } catch (createErr) {
+          return { ok: false, error: formatFirebaseAuthError(createErr) };
+        }
+      } else {
+        return { ok: false, error: formatFirebaseAuthError(err) };
       }
-      if (member.status === MemberStatus.Inactive) {
-        return { ok: false, error: 'This membership is currently inactive. Contact the branch.' };
+    }
+
+    try {
+      const remoteDb = await fetchDatabaseFromRTDB();
+      if (remoteDb) {
+        dbRef.current = remoteDb;
+        setDb(remoteDb);
+        saveDatabase(remoteDb);
+      } else {
+        await pushDatabaseToRTDB(dbRef.current);
       }
-      const cred = db.credentials.find(
-        (c) =>
-          (c.email ?? '').trim().toLowerCase() === normalized ||
-          c.memberId === member.id
+    } catch (err) {
+      notify(
+        `Signed in, but Realtime DB sync failed: ${
+          err instanceof Error ? err.message : 'check RTDB rules'
+        }`,
+        'error'
       );
-      if (!cred || cred.password !== password) {
-        return { ok: false, error: 'Incorrect password for this email address.' };
+    }
+
+    const nextSession: AuthSession = {
+      role: UserRole.Admin,
+      userId: 'ADMIN',
+      name: dbRef.current.admin.name,
+      email: dbRef.current.admin.email,
+      loggedInAt: new Date().toISOString(),
+    };
+    setSession(nextSession);
+    saveSession(nextSession);
+    return { ok: true };
+  }, [notify]);
+
+  const loginMember = useCallback(async (email: string, password: string) => {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized || !password) {
+      return { ok: false, error: 'Enter both your email address and password.' };
+    }
+
+    try {
+      await signInWithEmailAndPassword(auth, normalized, password);
+    } catch (err) {
+      return { ok: false, error: formatFirebaseAuthError(err) };
+    }
+
+    let currentDb = dbRef.current;
+    try {
+      const remoteDb = await fetchDatabaseFromRTDB();
+      if (remoteDb) {
+        currentDb = remoteDb;
+        dbRef.current = remoteDb;
+        setDb(remoteDb);
+        saveDatabase(remoteDb);
       }
-      const nextSession: AuthSession = {
-        role: UserRole.Member,
-        userId: member.id,
-        name: member.fullName,
-        email: member.email,
-        loggedInAt: new Date().toISOString(),
+    } catch (err) {
+      notify(
+        `Signed in, but could not load account data from Realtime DB: ${
+          err instanceof Error ? err.message : 'check RTDB rules'
+        }`,
+        'error'
+      );
+    }
+
+    const member = currentDb.members.find(
+      (m) => (m.email ?? '').trim().toLowerCase() === normalized
+    );
+    if (!member) {
+      await firebaseSignOut(auth);
+      return {
+        ok: false,
+        error:
+          'No member profile found for this email in the database. Ask the administrator to complete your registration.',
       };
-      setSession(nextSession);
-      saveSession(nextSession);
-      return { ok: true, firstTime: !cred.firstLoginCompleted };
-    },
-    [db.members, db.credentials]
-  );
+    }
+    if (member.status === MemberStatus.Inactive) {
+      await firebaseSignOut(auth);
+      return { ok: false, error: 'This membership is currently inactive. Contact the branch.' };
+    }
+
+    const cred = currentDb.credentials.find(
+      (c) =>
+        (c.email ?? '').trim().toLowerCase() === normalized || c.memberId === member.id
+    );
+
+    const nextSession: AuthSession = {
+      role: UserRole.Member,
+      userId: member.id,
+      name: member.fullName,
+      email: member.email,
+      loggedInAt: new Date().toISOString(),
+    };
+    setSession(nextSession);
+    saveSession(nextSession);
+    return { ok: true, firstTime: cred ? !cred.firstLoginCompleted : false };
+  }, [notify]);
 
   const completeMemberPasswordChange = useCallback(
-    (memberId: string, newPassword: string) => {
-      commitDb((prev) => ({
-        ...prev,
-        credentials: prev.credentials.map((c) =>
-          c.memberId === memberId
-            ? { ...c, password: newPassword, firstLoginCompleted: true }
-            : c
+    async (memberId: string, newPassword: string) => {
+      if (!auth.currentUser) {
+        return { ok: false, error: 'Please sign in again before changing your password.' };
+      }
+      try {
+        await updatePassword(auth.currentUser, newPassword);
+      } catch (err) {
+        const msg = formatFirebaseAuthError(err);
+        notify(msg, 'error');
+        return { ok: false, error: msg };
+      }
+
+      const next: AppDatabase = {
+        ...dbRef.current,
+        credentials: dbRef.current.credentials.map((c) =>
+          c.memberId === memberId ? { ...c, firstLoginCompleted: true } : c
         ),
-      }));
+      };
+      dbRef.current = next;
+      setDb(next);
+      saveDatabase(next);
+      pushDatabaseToRTDB(next).catch(() => {
+        // Members may not have write access under locked admin-only RTDB rules
+      });
       notify('Your password has been updated.');
+      return { ok: true };
     },
-    [commitDb, notify]
+    [notify]
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
     setSession(null);
     saveSession(null);
+    try {
+      await firebaseSignOut(auth);
+    } catch {
+      // ignore sign-out error
+    }
   }, []);
 
   // MEMBERS
   const registerMember = useCallback(
-    (data: Omit<Member, 'id' | 'createdAt' | 'avatarColor'>, initialPassword: string): Member => {
-      const { id, nextCounter } = nextMemberId(db);
+    async (
+      data: Omit<Member, 'id' | 'createdAt' | 'avatarColor'>,
+      initialPassword: string
+    ): Promise<RegisterMemberResult> => {
+      const normalizedEmail = (data.email ?? '').trim().toLowerCase();
+      if (!normalizedEmail) {
+        return { ok: false, error: 'Email address is required for member login.' };
+      }
+      if (
+        dbRef.current.members.some(
+          (m) => (m.email ?? '').trim().toLowerCase() === normalizedEmail
+        )
+      ) {
+        return { ok: false, error: 'A member with this email is already registered.' };
+      }
+
+      // 1. Create the user in Firebase Authentication (secondary app keeps Admin signed in)
+      let authUid: string;
+      try {
+        authUid = await createMemberAuthUser(normalizedEmail, initialPassword);
+      } catch (err) {
+        return { ok: false, error: formatFirebaseAuthError(err) };
+      }
+
+      // 2. Save member record & credentials metadata to Realtime Database
+      const { id, nextCounter } = nextMemberId(dbRef.current);
       const member: Member = {
         ...data,
+        email: normalizedEmail,
         id,
-        avatarColor: pickAvatarColor(db.members.length),
+        avatarColor: pickAvatarColor(dbRef.current.members.length),
         createdAt: new Date().toISOString(),
       };
-      commitDb((prev) => ({
-        ...prev,
-        members: [member, ...prev.members],
-        credentials: [
-          ...prev.credentials,
-          {
-            memberId: id,
-            email: (data.email ?? '').trim().toLowerCase(),
-            password: initialPassword,
-            firstLoginCompleted: false,
-            createdAt: new Date().toISOString(),
-          },
-        ],
-        counters: { ...prev.counters, member: nextCounter },
-      }));
-      return member;
+
+      try {
+        await commitDbAsync((prev) => ({
+          ...prev,
+          members: [member, ...prev.members],
+          credentials: [
+            ...prev.credentials,
+            {
+              memberId: id,
+              email: normalizedEmail,
+              authUid,
+              firstLoginCompleted: false,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          counters: { ...prev.counters, member: nextCounter },
+        }));
+      } catch (err) {
+        return {
+          ok: false,
+          error: `Firebase Auth user was created, but saving to Realtime Database failed: ${
+            err instanceof Error ? err.message : 'check RTDB rules'
+          }`,
+        };
+      }
+
+      return { ok: true, member };
     },
-    [db, commitDb]
+    [commitDbAsync]
   );
 
   const updateMember = useCallback(

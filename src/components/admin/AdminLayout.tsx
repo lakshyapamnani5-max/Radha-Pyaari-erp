@@ -86,8 +86,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     setMobileOpen(false);
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     notify('Signed out successfully.', 'info');
     navigate('/login', { replace: true });
   };

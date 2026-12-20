@@ -15,8 +15,8 @@ export const MobileProfile: React.FC<MobileProfileProps> = ({ member, onBack }) 
   const { logout, notify } = useApp();
   const navigate = useNavigate();
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     notify('You have been logged out.', 'info');
     navigate('/login', { replace: true });
   };

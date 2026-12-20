@@ -151,7 +151,7 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
 
     setSubmitting(true);
     try {
-      const member = registerMember(
+      const res = await registerMember(
         {
           fullName: form.fullName.trim(),
           fatherOrSpouseName: form.fatherOrSpouseName.trim(),
@@ -196,6 +196,13 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
         form.password
       );
 
+      if (!res.ok || !res.member) {
+        notify(res.error || 'Could not register member.', 'error');
+        return;
+      }
+
+      const member = res.member;
+
       const uploadEntries = (Object.entries(previews) as [KycDocKey, PreviewEntry | undefined][]).filter(
         (entry): entry is [KycDocKey, PreviewEntry] => Boolean(entry[1])
       );
@@ -217,13 +224,15 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
       setCreatedMember(member);
       if (failedDocs.length > 0) {
         notify(
-          `Member ${member.id} registered. Some KYC files failed to upload to Firestore: ${failedDocs.join(', ')}`,
+          `Member ${member.id} saved to Auth & Realtime DB, but some KYC files failed in Firestore: ${failedDocs.join(', ')}`,
           'error'
         );
       } else if (uploadedCount > 0) {
-        notify(`Member ${member.id} registered and ${uploadedCount} KYC file(s) saved to Firestore.`);
+        notify(
+          `Member ${member.id} created in Firebase Auth & Realtime DB (${uploadedCount} KYC file(s) in Firestore).`
+        );
       } else {
-        notify(`Member ${member.id} registered successfully.`);
+        notify(`Member ${member.id} created in Firebase Auth & Realtime DB.`);
       }
     } finally {
       setSubmitting(false);
@@ -332,9 +341,10 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
       <div className="flex items-start gap-2.5 px-4 py-3 bg-[#EFE7D3]/50 border border-[#B99A55]/40 rounded text-xs text-[#172E47]">
         <ShieldAlert className="w-4 h-4 text-[#8C6D2E] shrink-0 mt-0.5" />
         <span>
-          <strong>Firebase Connected:</strong> Member details sync to Firebase Realtime Database,
-          and uploaded KYC documents/images (Aadhaar, PAN, photo, address proof, signature) are
-          compressed and saved in Cloud Firestore.
+          <strong>Firebase Connected:</strong> Submitting creates the member login in{' '}
+          <strong>Firebase Authentication</strong>, saves profile records to{' '}
+          <strong>Realtime Database</strong>, and compresses/uploads KYC images (Aadhaar, PAN,
+          photo, address proof, signature) to <strong>Cloud Firestore</strong>.
         </span>
       </div>
 
