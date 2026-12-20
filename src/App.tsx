@@ -4,6 +4,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { UserRole } from './types';
 import { LoginPage } from './pages/LoginPage';
 import { AdminPortal } from './pages/AdminPortal';
+import { StaffPortal } from './pages/StaffPortal';
 import { MobileBankingApp } from './pages/MobileBankingApp';
 import { ProtectedRoute } from './components/common/ProtectedRoute';
 import { ToastContainer } from './components/common/ToastContainer';
@@ -14,7 +15,13 @@ const RootRedirect: React.FC = () => {
   if (!session) return <Navigate to="/login" replace />;
   return (
     <Navigate
-      to={session.role === UserRole.Admin ? '/admin' : '/mobilebanking'}
+      to={
+        session.role === UserRole.Admin
+          ? '/admin'
+          : session.role === UserRole.Staff
+          ? '/staff'
+          : '/mobilebanking'
+      }
       replace
     />
   );
@@ -31,6 +38,14 @@ export default function App() {
             element={
               <ProtectedRoute allowedRole={UserRole.Admin}>
                 <AdminPortal />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/staff"
+            element={
+              <ProtectedRoute allowedRole={UserRole.Staff}>
+                <StaffPortal />
               </ProtectedRoute>
             }
           />

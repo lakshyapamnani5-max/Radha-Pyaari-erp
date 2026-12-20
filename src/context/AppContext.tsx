@@ -12,6 +12,8 @@ import {
   MemberStatus,
   RDAccount,
   SavingsAccount,
+  StaffMember,
+  StaffStatus,
   TransactionRecord,
   TransactionStatus,
   TransactionType,
@@ -26,6 +28,7 @@ import {
   loadSession,
   nextAccountNumber,
   nextMemberId,
+  nextStaffId,
   nextTxnRef,
   pickAvatarColor,
   saveDatabase,
@@ -64,6 +67,12 @@ interface RegisterMemberResult {
   error?: string;
 }
 
+interface RegisterStaffResult {
+  ok: boolean;
+  staff?: StaffMember;
+  error?: string;
+}
+
 interface AppContextValue {
   db: AppDatabase;
   session: AuthSession | null;
@@ -73,6 +82,7 @@ interface AppContextValue {
 
   // Auth
   loginAdmin: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  loginStaff: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   loginMember: (
     email: string,
     password: string
@@ -82,6 +92,15 @@ interface AppContextValue {
     newPassword: string
   ) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
+
+  // Staff
+  registerStaff: (
+    data: Omit<StaffMember, 'id' | 'createdAt' | 'avatarColor'>,
+    initialPassword: string
+  ) => Promise<RegisterStaffResult>;
+  updateStaff: (staffId: string, updates: Partial<StaffMember>) => void;
+  toggleStaffStatus: (staffId: string) => void;
+  getStaffById: (id: string) => StaffMember | undefined;
 
   // Members
   registerMember: (
@@ -276,6 +295,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [db.members]
   );
 
+  const getStaffById = useCallback(
+    (id: string) => db.staff.find((s) => s.id === id),
+    [db.staff]
+  );
+
+  const computeStaffCommission = useCallback(
+    (amount: number): number => {
+      if (session?.role !== UserRole.Staff || amount <= 0) return 0;
+      const staffRec = dbRef.current.staff.find((s) => s.id === session.userId);
+      if (!staffRec || !staffRec.commissionRate) return 0;
+      return Math.round(((amount * staffRec.commissionRate) / 100) * 100) / 100;
+    },
+    [session]
+  );
+
   // AUTH
   const loginAdmin = useCallback(async (email: string, password: string) => {
     const normalized = email.trim().toLowerCase();
@@ -336,6 +370,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveSession(nextSession);
     return { ok: true };
   }, [notify]);
+
+  const loginStaff = useCallback(
+    async (email: string, password: string) => {
+      const normalized = email.trim().toLowerCase();
+      if (!normalized || !password) {
+        return { ok: false, error: 'Enter both your staff email address and password.' };
+      }
+
+      try {
+        await signInWithEmailAndPassword(auth, normalized, password);
+      } catch (err) {
+        return { ok: false, error: formatFirebaseAuthError(err) };
+      }
+
+      let currentDb = dbRef.current;
+      try {
+        const remoteDb = await fetchDatabaseFromRTDB();
+        if (remoteDb) {
+          currentDb = remoteDb;
+          dbRef.current = remoteDb;
+          setDb(remoteDb);
+          saveDatabase(remoteDb);
+        }
+      } catch (err) {
+        notify(
+          `Signed in, but could not load records from Realtime DB: ${
+            err instanceof Error ? err.message : 'check RTDB rules'
+          }`,
+          'error'
+        );
+      }
+
+      const staffMember = currentDb.staff.find(
+        (s) => (s.email ?? '').trim().toLowerCase() === normalized
+      );
+      if (!staffMember) {
+        await firebaseSignOut(auth);
+        return {
+          ok: false,
+          error:
+            'No staff profile found for this email. Ask the administrator to provision your staff account.',
+        };
+      }
+      if (staffMember.status === StaffStatus.Inactive) {
+        await firebaseSignOut(auth);
+        return {
+          ok: false,
+          error: 'This staff account is currently inactive. Contact the administrator.',
+        };
+      }
+
+      const nextSession: AuthSession = {
+        role: UserRole.Staff,
+        userId: staffMember.id,
+        name: staffMember.fullName,
+        email: staffMember.email,
+        loggedInAt: new Date().toISOString(),
+      };
+      setSession(nextSession);
+      saveSession(nextSession);
+      return { ok: true };
+    },
+    [notify]
+  );
 
   const loginMember = useCallback(async (email: string, password: string) => {
     const normalized = email.trim().toLowerCase();
@@ -441,6 +539,95 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  // STAFF
+  const registerStaff = useCallback(
+    async (
+      data: Omit<StaffMember, 'id' | 'createdAt' | 'avatarColor'>,
+      initialPassword: string
+    ): Promise<RegisterStaffResult> => {
+      const normalizedEmail = (data.email ?? '').trim().toLowerCase();
+      if (!normalizedEmail) {
+        return { ok: false, error: 'Email address is required for staff login.' };
+      }
+      if (normalizedEmail === dbRef.current.admin.email.toLowerCase()) {
+        return { ok: false, error: 'This email is already used by the administrator account.' };
+      }
+      if (
+        dbRef.current.staff.some(
+          (s) => (s.email ?? '').trim().toLowerCase() === normalizedEmail
+        )
+      ) {
+        return { ok: false, error: 'A staff account with this email already exists.' };
+      }
+      if (initialPassword.length < 6) {
+        return { ok: false, error: 'Password must be at least 6 characters long.' };
+      }
+
+      let authUid: string;
+      try {
+        authUid = await createMemberAuthUser(normalizedEmail, initialPassword);
+      } catch (err) {
+        return { ok: false, error: formatFirebaseAuthError(err) };
+      }
+
+      const { id, nextCounter } = nextStaffId(dbRef.current);
+      const staffMember: StaffMember = {
+        ...data,
+        email: normalizedEmail,
+        authUid,
+        id,
+        avatarColor: pickAvatarColor(dbRef.current.staff.length + 2),
+        createdAt: new Date().toISOString(),
+      };
+
+      try {
+        await commitDbAsync((prev) => ({
+          ...prev,
+          staff: [staffMember, ...prev.staff],
+          counters: { ...prev.counters, staff: nextCounter },
+        }));
+      } catch (err) {
+        return {
+          ok: false,
+          error: `Firebase Auth user was created, but saving staff record to Realtime DB failed: ${
+            err instanceof Error ? err.message : 'check RTDB rules'
+          }`,
+        };
+      }
+
+      return { ok: true, staff: staffMember };
+    },
+    [commitDbAsync]
+  );
+
+  const updateStaff = useCallback(
+    (staffId: string, updates: Partial<StaffMember>) => {
+      commitDb((prev) => ({
+        ...prev,
+        staff: prev.staff.map((s) => (s.id === staffId ? { ...s, ...updates } : s)),
+      }));
+      notify('Staff account updated.');
+    },
+    [commitDb, notify]
+  );
+
+  const toggleStaffStatus = useCallback(
+    (staffId: string) => {
+      commitDb((prev) => ({
+        ...prev,
+        staff: prev.staff.map((s) =>
+          s.id === staffId
+            ? {
+                ...s,
+                status: s.status === StaffStatus.Active ? StaffStatus.Inactive : StaffStatus.Active,
+              }
+            : s
+        ),
+      }));
+    },
+    [commitDb]
+  );
+
   // MEMBERS
   const registerMember = useCallback(
     async (
@@ -459,7 +646,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, error: 'A member with this email is already registered.' };
       }
 
-      // 1. Create the user in Firebase Authentication (secondary app keeps Admin signed in)
+      // 1. Create the user in Firebase Authentication (secondary app keeps Admin/Staff signed in)
       let authUid: string;
       try {
         authUid = await createMemberAuthUser(normalizedEmail, initialPassword);
@@ -474,6 +661,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         email: normalizedEmail,
         id,
         avatarColor: pickAvatarColor(dbRef.current.members.length),
+        registeredById: session?.userId ?? 'ADMIN',
+        registeredByName: session?.name ?? 'Admin',
         createdAt: new Date().toISOString(),
       };
 
@@ -504,7 +693,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       return { ok: true, member };
     },
-    [commitDbAsync]
+    [commitDbAsync, session]
   );
 
   const updateMember = useCallback(
@@ -564,6 +753,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status: input.status,
         remarks: input.remarks,
         interestRate: db.settings.savingsInterestRate,
+        openedById: session?.userId ?? 'ADMIN',
+        openedByName: session?.name ?? 'Admin',
         createdAt: new Date().toISOString(),
       };
       let transaction: TransactionRecord | undefined;
@@ -585,6 +776,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           dateTime: new Date().toISOString(),
           status: TransactionStatus.Completed,
           processedBy: session?.name ?? 'Admin',
+          processedById: session?.userId ?? 'ADMIN',
+          commissionEarned: computeStaffCommission(input.initialDeposit),
           remarks: 'Initial account opening deposit',
         };
       }
@@ -596,7 +789,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return { account, transaction };
     },
-    [db, commitDb, session]
+    [db, commitDb, session, computeStaffCommission]
   );
 
   const savingsDeposit = useCallback(
@@ -620,6 +813,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
+        commissionEarned: computeStaffCommission(amount),
         remarks: remarks || 'Cash deposit',
       };
       commitDb((prev) => ({
@@ -632,7 +827,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return txn;
     },
-    [db, commitDb, session]
+    [db, commitDb, session, computeStaffCommission]
   );
 
   const savingsWithdraw = useCallback(
@@ -663,6 +858,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
         remarks: remarks || 'Branch withdrawal',
       };
       commitDb((prev) => ({
@@ -716,6 +912,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         installmentsPaid: 0,
         status: AccountStatus.Active,
         remarks: input.remarks,
+        openedById: session?.userId ?? 'ADMIN',
+        openedByName: session?.name ?? 'Admin',
         createdAt: new Date().toISOString(),
       };
       commitDb((prev) => ({
@@ -725,7 +923,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return md;
     },
-    [db, commitDb]
+    [db, commitDb, session]
   );
 
   const recordMDCollection = useCallback(
@@ -749,6 +947,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
+        commissionEarned: computeStaffCommission(amount),
         remarks: remarks || `${md.frequency} MD collection`,
       };
       commitDb((prev) => ({
@@ -768,7 +968,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return txn;
     },
-    [db, commitDb, session]
+    [db, commitDb, session, computeStaffCommission]
   );
 
   const updateMDStatus = useCallback(
@@ -817,6 +1017,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payoutType: input.payoutType,
         autoRenew: input.autoRenew,
         status: AccountStatus.Active,
+        openedById: session?.userId ?? 'ADMIN',
+        openedByName: session?.name ?? 'Admin',
         createdAt: new Date().toISOString(),
       };
       const txn: TransactionRecord = {
@@ -833,6 +1035,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
+        commissionEarned: computeStaffCommission(input.principalAmount),
         remarks: `${input.schemeName} · ${input.interestRate}% p.a. (illustrative)`,
       };
       commitDb((prev) => ({
@@ -843,7 +1047,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return { fd, txn };
     },
-    [db, commitDb, session]
+    [db, commitDb, session, computeStaffCommission]
   );
 
   const renewFD = useCallback(
@@ -897,6 +1101,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
         remarks: remarks || 'Premature FD closure settlement',
       };
       commitDb((prev) => ({
@@ -959,6 +1164,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
+        commissionEarned: computeStaffCommission(input.monthlyAmount),
         remarks: `RD opened with 1st instalment (${input.tenureMonths} months)`,
       };
       installments[0].transactionId = txn.referenceNo;
@@ -976,6 +1183,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         penaltyPaid: 0,
         installments,
         status: AccountStatus.Active,
+        openedById: session?.userId ?? 'ADMIN',
+        openedByName: session?.name ?? 'Admin',
         createdAt: new Date().toISOString(),
       };
       commitDb((prev) => ({
@@ -986,7 +1195,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return { rd, txn };
     },
-    [db, commitDb, session]
+    [db, commitDb, session, computeStaffCommission]
   );
 
   const collectRDInstallment = useCallback(
@@ -1014,6 +1223,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
+        commissionEarned: computeStaffCommission(totalAmt),
         remarks:
           penalty > 0
             ? `Instalment #${installmentNumber} (incl. ₹${penalty} late penalty)`
@@ -1046,7 +1257,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       return txn;
     },
-    [db, commitDb, session]
+    [db, commitDb, session, computeStaffCommission]
   );
 
   const markRDInstallmentMissed = useCallback(
@@ -1127,6 +1338,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
         remarks: `Reversal of ${orig.referenceNo}: ${reason || 'Correction entry'}`,
         reversedTransactionId: orig.referenceNo,
       };
@@ -1196,9 +1408,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         notify,
         dismissToast,
         loginAdmin,
+        loginStaff,
         loginMember,
         completeMemberPasswordChange,
         logout,
+        registerStaff,
+        updateStaff,
+        toggleStaffStatus,
+        getStaffById,
         registerMember,
         updateMember,
         toggleMemberStatus,

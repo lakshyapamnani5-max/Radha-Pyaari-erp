@@ -16,7 +16,18 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRole, chi
   }
 
   if (session.role !== allowedRole) {
-    return <Navigate to={session.role === UserRole.Admin ? '/admin' : '/mobilebanking'} replace />;
+    return (
+      <Navigate
+        to={
+          session.role === UserRole.Admin
+            ? '/admin'
+            : session.role === UserRole.Staff
+            ? '/staff'
+            : '/mobilebanking'
+        }
+        replace
+      />
+    );
   }
 
   return <>{children}</>;

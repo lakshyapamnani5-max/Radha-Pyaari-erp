@@ -55,6 +55,7 @@ export function normalizeDatabase(raw: unknown): AppDatabase {
   return {
     version: r.version ?? base.version,
     admin: r.admin?.email ? r.admin : base.admin,
+    staff: toArray(r.staff),
     members: toArray(r.members),
     credentials: toArray(r.credentials),
     savingsAccounts: toArray(r.savingsAccounts),

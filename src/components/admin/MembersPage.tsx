@@ -8,6 +8,8 @@ import {
   ArrowUpDown,
   Wallet,
   FileText,
+  Upload,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { KycStatus, Member, MemberStatus, MembershipType } from '../../types';
@@ -25,6 +27,7 @@ import { EmptyState } from '../common/EmptyState';
 import {
   getMemberKycDocsFromFirestore,
   KycDocKey,
+  saveKycDocToFirestore,
   StoredKycDoc,
 } from '../../services/firebaseSync';
 
@@ -56,6 +59,16 @@ export const MembersPage: React.FC<MembersPageProps> = ({
   const [kycDocsError, setKycDocsError] = useState<string | null>(null);
   const [editMember, setEditMember] = useState<Member | null>(null);
   const [editForm, setEditForm] = useState<Partial<Member>>({});
+  const [editExistingDocs, setEditExistingDocs] = useState<
+    Partial<Record<KycDocKey, StoredKycDoc>>
+  >({});
+  const [editDocsLoading, setEditDocsLoading] = useState(false);
+  const [editDocsError, setEditDocsError] = useState<string | null>(null);
+  const [editPendingDocs, setEditPendingDocs] = useState<
+    Partial<Record<'aadhaar' | 'pan' | 'photo', { name: string; url: string; isImage: boolean; file: File }>>
+  >({});
+  const [editDocErrors, setEditDocErrors] = useState<Record<string, string>>({});
+  const [savingEdit, setSavingEdit] = useState(false);
   const [confirmToggle, setConfirmToggle] = useState<Member | null>(null);
 
   useEffect(() => {
@@ -87,6 +100,44 @@ export const MembersPage: React.FC<MembersPageProps> = ({
       cancelled = true;
     };
   }, [viewMember]);
+
+  useEffect(() => {
+    if (!editMember) {
+      setEditExistingDocs({});
+      setEditDocsError(null);
+      setEditDocsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setEditDocsLoading(true);
+    setEditDocsError(null);
+    getMemberKycDocsFromFirestore(editMember.id)
+      .then((docs) => {
+        if (!cancelled) setEditExistingDocs(docs);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setEditExistingDocs({});
+          setEditDocsError(
+            err instanceof Error ? err.message : 'Unable to load existing KYC documents.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setEditDocsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editMember]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(editPendingDocs).forEach((entry) => {
+        if (entry) URL.revokeObjectURL(entry.url);
+      });
+    };
+  }, [editPendingDocs]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -120,7 +171,21 @@ export const MembersPage: React.FC<MembersPageProps> = ({
     }
   };
 
+  const closeEdit = () => {
+    Object.values(editPendingDocs).forEach((entry) => {
+      if (entry) URL.revokeObjectURL(entry.url);
+    });
+    setEditPendingDocs({});
+    setEditDocErrors({});
+    setEditMember(null);
+  };
+
   const openEdit = (m: Member) => {
+    Object.values(editPendingDocs).forEach((entry) => {
+      if (entry) URL.revokeObjectURL(entry.url);
+    });
+    setEditPendingDocs({});
+    setEditDocErrors({});
     setEditMember(m);
     setEditForm({
       fullName: m.fullName,
@@ -129,15 +194,72 @@ export const MembersPage: React.FC<MembersPageProps> = ({
       occupation: m.occupation,
       city: m.city,
       state: m.state,
+      aadhaarNumber: m.aadhaarNumber ?? '',
+      panNumber: m.panNumber ?? '',
       kycStatus: m.kycStatus,
       membershipType: m.membershipType,
       status: m.status,
     });
   };
 
-  const saveEdit = (e: React.FormEvent) => {
+  const handleEditDocFile = (key: 'aadhaar' | 'pan' | 'photo', file: File | null) => {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setEditDocErrors((p) => ({ ...p, [key]: 'File must be under 5 MB.' }));
+      return;
+    }
+    const allowed =
+      key === 'photo'
+        ? ['image/jpeg', 'image/png', 'image/webp']
+        : ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+    if (!allowed.includes(file.type)) {
+      setEditDocErrors((p) => ({
+        ...p,
+        [key]:
+          key === 'photo'
+            ? 'Only JPG, PNG, or WebP images allowed.'
+            : 'Only JPG, PNG, WebP, or PDF allowed.',
+      }));
+      return;
+    }
+    setEditDocErrors((p) => {
+      const next = { ...p };
+      delete next[key];
+      return next;
+    });
+    if (editPendingDocs[key]) {
+      URL.revokeObjectURL(editPendingDocs[key]!.url);
+    }
+    setEditPendingDocs((p) => ({
+      ...p,
+      [key]: {
+        name: file.name,
+        url: URL.createObjectURL(file),
+        isImage: file.type.startsWith('image/'),
+        file,
+      },
+    }));
+  };
+
+  const clearPendingEditDoc = (key: 'aadhaar' | 'pan' | 'photo') => {
+    if (editPendingDocs[key]) {
+      URL.revokeObjectURL(editPendingDocs[key]!.url);
+    }
+    setEditPendingDocs((p) => {
+      const next = { ...p };
+      delete next[key];
+      return next;
+    });
+    setEditDocErrors((p) => {
+      const next = { ...p };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const saveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editMember) return;
+    if (!editMember || savingEdit) return;
     const normalizedEmail = (editForm.email ?? '').trim().toLowerCase();
     if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       notify('Enter a valid email address for member login.', 'error');
@@ -150,8 +272,74 @@ export const MembersPage: React.FC<MembersPageProps> = ({
       notify('Another member is already registered with this email.', 'error');
       return;
     }
-    updateMember(editMember.id, { ...editForm, email: normalizedEmail });
-    setEditMember(null);
+    const cleanAadhaar = (editForm.aadhaarNumber ?? '').replace(/\s/g, '');
+    if (cleanAadhaar && !/^\d{12}$/.test(cleanAadhaar)) {
+      notify('Enter a valid 12-digit Aadhaar number.', 'error');
+      return;
+    }
+    const cleanPan = (editForm.panNumber ?? '').trim().toUpperCase();
+    if (cleanPan && !/^[A-Z]{5}\d{4}[A-Z]$/.test(cleanPan)) {
+      notify('Enter a valid PAN format (e.g. ABCDE1234F).', 'error');
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const uploadEntries = (
+        Object.entries(editPendingDocs) as [
+          'aadhaar' | 'pan' | 'photo',
+          { name: string; url: string; isImage: boolean; file: File } | undefined,
+        ][]
+      ).filter(
+        (
+          entry
+        ): entry is [
+          'aadhaar' | 'pan' | 'photo',
+          { name: string; url: string; isImage: boolean; file: File },
+        ] => Boolean(entry[1])
+      );
+
+      const uploadedNames: Partial<Record<'aadhaar' | 'pan' | 'photo', string>> = {};
+      const failedDocs: string[] = [];
+
+      for (const [docKey, entry] of uploadEntries) {
+        try {
+          await saveKycDocToFirestore(editMember.id, docKey, entry.file);
+          uploadedNames[docKey] = entry.name;
+        } catch (err) {
+          failedDocs.push(
+            `${docKey} (${err instanceof Error ? err.message : 'upload failed'})`
+          );
+        }
+      }
+
+      const nextKycDocs = {
+        ...editMember.kycDocs,
+        ...(uploadedNames.aadhaar ? { aadhaarFileName: uploadedNames.aadhaar } : {}),
+        ...(uploadedNames.pan ? { panFileName: uploadedNames.pan } : {}),
+        ...(uploadedNames.photo ? { photoFileName: uploadedNames.photo } : {}),
+      };
+
+      updateMember(editMember.id, {
+        ...editForm,
+        email: normalizedEmail,
+        aadhaarNumber: cleanAadhaar,
+        panNumber: cleanPan,
+        kycDocs: nextKycDocs,
+      });
+
+      if (failedDocs.length > 0) {
+        notify(`Some KYC documents failed to upload: ${failedDocs.join(', ')}`, 'error');
+      } else if (Object.keys(uploadedNames).length > 0) {
+        notify(
+          `${Object.keys(uploadedNames).length} KYC document(s) saved to Firestore.`
+        );
+      }
+
+      closeEdit();
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   const memberAccounts = useMemo(() => {
@@ -564,9 +752,9 @@ export const MembersPage: React.FC<MembersPageProps> = ({
       {/* Edit Member Modal */}
       <Modal
         open={!!editMember}
-        onClose={() => setEditMember(null)}
+        onClose={closeEdit}
         title={`Edit Member · ${editMember?.id ?? ''}`}
-        size="md"
+        size="lg"
       >
         <form onSubmit={saveEdit} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -610,6 +798,32 @@ export const MembersPage: React.FC<MembersPageProps> = ({
               />
             </div>
             <div>
+              <label className="block font-medium text-[#172E47] mb-1">Aadhaar Number</label>
+              <input
+                type="text"
+                maxLength={12}
+                value={editForm.aadhaarNumber ?? ''}
+                onChange={(e) =>
+                  setEditForm((p) => ({ ...p, aadhaarNumber: e.target.value }))
+                }
+                placeholder="12-digit Aadhaar"
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">PAN Number</label>
+              <input
+                type="text"
+                maxLength={10}
+                value={editForm.panNumber ?? ''}
+                onChange={(e) =>
+                  setEditForm((p) => ({ ...p, panNumber: e.target.value.toUpperCase() }))
+                }
+                placeholder="ABCDE1234F"
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono uppercase"
+              />
+            </div>
+            <div>
               <label className="block font-medium text-[#172E47] mb-1">KYC Status</label>
               <select
                 value={editForm.kycStatus}
@@ -640,19 +854,114 @@ export const MembersPage: React.FC<MembersPageProps> = ({
               </select>
             </div>
           </div>
+
+          {/* KYC Documents Upload (Firestore) */}
+          <div className="pt-3 border-t border-[#EFECE4]">
+            <div className="flex items-center justify-between mb-2">
+              <h4 className="font-semibold text-[#172E47]">
+                Add / Update KYC Documents (Firestore)
+              </h4>
+              {editDocsLoading && (
+                <span className="text-[11px] text-[#5C6B7C]">Loading existing…</span>
+              )}
+            </div>
+            {editDocsError && (
+              <p className="text-[11px] text-[#991B1B] mb-2">{editDocsError}</p>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {(
+                [
+                  { key: 'aadhaar', label: 'Aadhaar Document', accept: 'image/*,.pdf' },
+                  { key: 'pan', label: 'PAN Document', accept: 'image/*,.pdf' },
+                  { key: 'photo', label: 'Member Photo', accept: 'image/*' },
+                ] as { key: 'aadhaar' | 'pan' | 'photo'; label: string; accept: string }[]
+              ).map(({ key, label, accept }) => {
+                const pending = editPendingDocs[key];
+                const existing = editExistingDocs[key];
+                const previewUrl = pending ? pending.url : existing?.dataUrl;
+                const isImage = pending
+                  ? pending.isImage
+                  : existing?.mimeType.startsWith('image/');
+                const fileName = pending ? pending.name : existing?.fileName;
+
+                return (
+                  <div
+                    key={key}
+                    className="relative border border-dashed border-[#C9C1AD] hover:border-[#B99A55] bg-[#F8F6EF]/60 rounded p-3 text-center transition-colors"
+                  >
+                    {pending && (
+                      <button
+                        type="button"
+                        onClick={() => clearPendingEditDoc(key)}
+                        title="Remove selected file"
+                        aria-label={`Remove selected ${label}`}
+                        className="absolute top-1.5 right-1.5 p-1 rounded-full bg-white border border-[#DED8C9] text-[#5C6B7C] hover:text-[#991B1B]"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                    <label className="flex flex-col items-center justify-center cursor-pointer min-h-[116px]">
+                      <input
+                        type="file"
+                        accept={accept}
+                        className="hidden"
+                        onChange={(e) => {
+                          handleEditDocFile(key, e.target.files?.[0] ?? null);
+                          e.target.value = '';
+                        }}
+                      />
+                      {previewUrl ? (
+                        isImage ? (
+                          <img
+                            src={previewUrl}
+                            alt={label}
+                            className="w-16 h-16 object-cover rounded border border-[#E2DAC6] mb-1.5 bg-white"
+                          />
+                        ) : (
+                          <div className="w-16 h-16 rounded border border-[#E2DAC6] mb-1.5 bg-white flex items-center justify-center">
+                            <FileText className="w-7 h-7 text-[#172E47]" />
+                          </div>
+                        )
+                      ) : (
+                        <Upload className="w-5 h-5 text-[#B99A55] mb-1.5" />
+                      )}
+                      <span className="text-[11px] font-medium text-[#172E47] leading-tight">
+                        {label}
+                      </span>
+                      <span className="text-[10px] text-[#5C6B7C] truncate max-w-full mt-0.5">
+                        {pending
+                          ? `New: ${pending.name}`
+                          : fileName
+                          ? `${fileName} · Click to replace`
+                          : 'Click to upload'}
+                      </span>
+                      {editDocErrors[key] && (
+                        <span className="text-[10px] text-[#DC2626] mt-0.5">
+                          {editDocErrors[key]}
+                        </span>
+                      )}
+                    </label>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2 pt-3 border-t border-[#EFECE4]">
             <button
               type="button"
-              onClick={() => setEditMember(null)}
-              className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47]"
+              onClick={closeEdit}
+              disabled={savingEdit}
+              className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47] disabled:opacity-60"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-[#172E47] text-white rounded hover:bg-[#1E3A5A]"
+              disabled={savingEdit}
+              className="px-4 py-2 bg-[#172E47] text-white rounded hover:bg-[#1E3A5A] disabled:opacity-60"
             >
-              Save Changes
+              {savingEdit ? 'Saving & Uploading…' : 'Save Changes'}
             </button>
           </div>
         </form>

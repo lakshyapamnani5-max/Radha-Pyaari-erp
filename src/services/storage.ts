@@ -129,6 +129,7 @@ export function createEmptyDatabase(): AppDatabase {
       password: 'admin123',
       name: 'Society Administrator',
     },
+    staff: [],
     members: [],
     credentials: [],
     savingsAccounts: [],
@@ -138,6 +139,7 @@ export function createEmptyDatabase(): AppDatabase {
     transactions: [],
     settings: createDefaultSettings(),
     counters: {
+      staff: 100,
       member: 1000,
       savings: 100000,
       md: 200000,
@@ -166,7 +168,14 @@ export function loadDatabase(): AppDatabase {
       saveDatabase(empty);
       return empty;
     }
-    return parsed;
+    return {
+      ...parsed,
+      staff: Array.isArray(parsed.staff) ? parsed.staff : [],
+      counters: {
+        ...createEmptyDatabase().counters,
+        ...(parsed.counters ?? {}),
+      },
+    };
   } catch {
     const empty = createEmptyDatabase();
     saveDatabase(empty);
@@ -201,6 +210,11 @@ export function saveSession(session: AuthSession | null): void {
   } catch {
     // Ignore storage access errors
   }
+}
+
+export function nextStaffId(db: AppDatabase): { id: string; nextCounter: number } {
+  const next = (db.counters.staff ?? 100) + 1;
+  return { id: `RP-STF-${next}`, nextCounter: next };
 }
 
 export function nextMemberId(db: AppDatabase): { id: string; nextCounter: number } {

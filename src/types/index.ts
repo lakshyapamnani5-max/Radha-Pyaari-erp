@@ -1,6 +1,12 @@
 export enum UserRole {
   Admin = 'admin',
+  Staff = 'staff',
   Member = 'member',
+}
+
+export enum StaffStatus {
+  Active = 'Active',
+  Inactive = 'Inactive',
 }
 
 export enum MembershipType {
@@ -57,10 +63,25 @@ export enum TransactionStatus {
 
 export interface AuthSession {
   role: UserRole;
-  userId: string; // 'ADMIN' or Member ID (e.g., RP-MEM-1001)
+  userId: string; // 'ADMIN', Staff ID (e.g., RP-STF-101), or Member ID (e.g., RP-MEM-1001)
   name: string;
   email?: string;
   loggedInAt: string;
+}
+
+export interface StaffMember {
+  id: string; // RP-STF-101
+  fullName: string;
+  mobile: string;
+  email: string;
+  authUid?: string;
+  commissionRate: number; // % commission on collections
+  accountOpeningBonus: number; // Flat INR bonus per account opened
+  assignedArea?: string;
+  joiningDate: string;
+  status: StaffStatus;
+  avatarColor: string;
+  createdAt: string;
 }
 
 export interface MemberCredentials {
@@ -124,6 +145,8 @@ export interface Member {
   membershipType: MembershipType;
   joiningDate: string;
   status: MemberStatus;
+  registeredById?: string;
+  registeredByName?: string;
   createdAt: string;
 }
 
@@ -136,6 +159,8 @@ export interface SavingsAccount {
   status: AccountStatus;
   remarks?: string;
   interestRate: number; // Illustrative demo rate
+  openedById?: string;
+  openedByName?: string;
   createdAt: string;
 }
 
@@ -154,6 +179,8 @@ export interface MDAccount {
   status: AccountStatus;
   lastCollectionDate?: string;
   remarks?: string;
+  openedById?: string;
+  openedByName?: string;
   createdAt: string;
 }
 
@@ -174,6 +201,8 @@ export interface FDAccount {
   closedDate?: string;
   closureAmount?: number;
   closureRemarks?: string;
+  openedById?: string;
+  openedByName?: string;
   createdAt: string;
 }
 
@@ -201,6 +230,8 @@ export interface RDAccount {
   penaltyPaid: number;
   installments: RDInstallment[];
   status: AccountStatus;
+  openedById?: string;
+  openedByName?: string;
   createdAt: string;
 }
 
@@ -218,6 +249,8 @@ export interface TransactionRecord {
   dateTime: string;
   status: TransactionStatus;
   processedBy: string;
+  processedById?: string;
+  commissionEarned?: number;
   remarks?: string;
   reversedTransactionId?: string;
 }
@@ -253,6 +286,7 @@ export interface AdminAccount {
 export interface AppDatabase {
   version: number;
   admin: AdminAccount;
+  staff: StaffMember[];
   members: Member[];
   credentials: MemberCredentials[];
   savingsAccounts: SavingsAccount[];
@@ -262,6 +296,7 @@ export interface AppDatabase {
   transactions: TransactionRecord[];
   settings: AppSettings;
   counters: {
+    staff: number;
     member: number;
     savings: number;
     md: number;

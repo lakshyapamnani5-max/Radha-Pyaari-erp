@@ -20,15 +20,19 @@ import {
 } from '../components/mobile/MobileIllustrations';
 
 export const LoginPage: React.FC = () => {
-  const { loginAdmin, loginMember, db, notify } = useApp();
+  const { loginAdmin, loginStaff, loginMember, db, notify } = useApp();
   const navigate = useNavigate();
 
-  const [mode, setMode] = useState<'member' | 'admin'>('member');
+  const [mode, setMode] = useState<'member' | 'staff' | 'admin'>('member');
   const [showSplash, setShowSplash] = useState(false);
 
   // Member credentials
   const [memberEmail, setMemberEmail] = useState('');
   const [memberPassword, setMemberPassword] = useState('');
+
+  // Staff credentials
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffPassword, setStaffPassword] = useState('');
 
   // Admin credentials
   const [email, setEmail] = useState('');
@@ -72,6 +76,23 @@ export const LoginPage: React.FC = () => {
       if (res.ok) {
         notify('Welcome back, Administrator.');
         navigate('/admin', { replace: true });
+      } else {
+        setError(res.error || 'Authentication failed.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleStaffSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await loginStaff(staffEmail.trim(), staffPassword);
+      if (res.ok) {
+        notify('Welcome to the Staff Portal.');
+        navigate('/staff', { replace: true });
       } else {
         setError(res.error || 'Authentication failed.');
       }
@@ -128,16 +149,28 @@ export const LoginPage: React.FC = () => {
             >
               Welcome Screen
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('admin');
-                setError('');
-              }}
-              className="text-[#5C6B7C] hover:text-[#112C48] font-medium"
-            >
-              Admin ERP Login →
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('staff');
+                  setError('');
+                }}
+                className="text-[#5C6B7C] hover:text-[#112C48] font-medium"
+              >
+                Staff Login
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('admin');
+                  setError('');
+                }}
+                className="text-[#5C6B7C] hover:text-[#112C48] font-medium"
+              >
+                Admin ERP →
+              </button>
+            </div>
           </div>
 
           {/* Center Form Body matching Reference Screen 2 */}
@@ -267,6 +300,102 @@ export const LoginPage: React.FC = () => {
     );
   }
 
+  // Field Staff Login
+  if (mode === 'staff') {
+    return (
+      <div className="min-h-screen bg-[#F2ECE0] flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-[420px] bg-[#FAF6ED] rounded-2xl border border-[#E5DCC7] shadow-xl overflow-hidden">
+          <div className="px-5 pt-4 flex items-center justify-between text-[11px]">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('member');
+                setError('');
+              }}
+              className="text-[#8C6D2E] hover:text-[#112C48] font-medium"
+            >
+              ← Member Login
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('admin');
+                setError('');
+              }}
+              className="text-[#5C6B7C] hover:text-[#112C48] font-medium"
+            >
+              Admin ERP →
+            </button>
+          </div>
+
+          <div className="px-7 pt-5 pb-8 flex flex-col items-center">
+            <BrandLogo size="lg" />
+            <h1 className="font-serif-heading text-2xl font-bold text-[#112C48] mt-4">
+              Staff & Agent Portal
+            </h1>
+            <p className="text-xs text-[#5C6B7C] mt-1 mb-6 text-center">
+              Sign in with the staff email & password provisioned by your administrator
+            </p>
+
+            <form onSubmit={handleStaffSubmit} className="w-full space-y-3.5">
+              <div className="relative">
+                <Mail className="w-[18px] h-[18px] text-[#B99A55] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={staffEmail}
+                  onChange={(e) => setStaffEmail(e.target.value)}
+                  placeholder="Staff Email Address"
+                  className="w-full pl-11 pr-4 py-3 text-[13.5px] bg-white border border-[#DED6C3] rounded-xl text-[#112C48] focus:outline-none focus:border-[#B99A55] focus:ring-1 focus:ring-[#B99A55]"
+                />
+              </div>
+
+              <div className="relative">
+                <Lock className="w-[18px] h-[18px] text-[#B99A55] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  value={staffPassword}
+                  onChange={(e) => setStaffPassword(e.target.value)}
+                  placeholder="Password"
+                  className="w-full pl-11 pr-11 py-3 text-[13.5px] bg-white border border-[#DED6C3] rounded-xl text-[#112C48] focus:outline-none focus:border-[#B99A55] focus:ring-1 focus:ring-[#B99A55]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((p) => !p)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#4E5D6D] hover:text-[#112C48]"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-[18px] h-[18px]" />
+                  ) : (
+                    <Eye className="w-[18px] h-[18px]" />
+                  )}
+                </button>
+              </div>
+
+              {error && (
+                <div className="px-3.5 py-2.5 bg-[#FEF2F2] border border-[#DC2626]/30 rounded-xl text-xs text-[#991B1B]">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3.5 mt-1 text-[15px] font-semibold text-white bg-gradient-to-b from-[#1A3E63] to-[#0E2640] hover:from-[#1F4873] hover:to-[#112D4C] rounded-xl shadow-[0_6px_14px_rgba(17,44,72,0.22)] transition-all disabled:opacity-60"
+              >
+                {loading ? 'Signing in…' : 'Sign in to Staff Portal'}
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // Admin ERP Login Panel
   return (
     <div className="min-h-screen bg-[#F8F6EF] flex items-stretch">
@@ -315,16 +444,28 @@ export const LoginPage: React.FC = () => {
                   Sign in with administrator credentials.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('member');
-                  setError('');
-                }}
-                className="text-xs font-medium text-[#8C6D2E] hover:text-[#172E47] whitespace-nowrap"
-              >
-                ← Member Login
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('staff');
+                    setError('');
+                  }}
+                  className="text-xs font-medium text-[#5C6B7C] hover:text-[#172E47] whitespace-nowrap"
+                >
+                  Staff Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('member');
+                    setError('');
+                  }}
+                  className="text-xs font-medium text-[#8C6D2E] hover:text-[#172E47] whitespace-nowrap"
+                >
+                  ← Member Login
+                </button>
+              </div>
             </div>
 
             <form onSubmit={handleAdminSubmit} className="space-y-4">

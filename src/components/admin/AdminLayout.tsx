@@ -16,6 +16,7 @@ import {
   Menu,
   X,
   Calendar,
+  Briefcase,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { BrandLogo } from '../common/BrandLogo';
@@ -33,6 +34,7 @@ export type AdminSection =
   | 'fd'
   | 'rd'
   | 'transactions'
+  | 'staff'
   | 'loans'
   | 'reports'
   | 'settings';
@@ -51,6 +53,7 @@ const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string }> 
   fd: { title: 'Fixed Deposits (FD)', breadcrumb: 'Fixed Deposits (FD)' },
   rd: { title: 'Recurring Deposits (RD)', breadcrumb: 'Recurring Deposits (RD)' },
   transactions: { title: 'Transactions', breadcrumb: 'Transactions' },
+  staff: { title: 'Field Staff & Agents', breadcrumb: 'Staff' },
   loans: { title: 'Loans', breadcrumb: 'Loans' },
   reports: { title: 'Reports', breadcrumb: 'Reports' },
   settings: { title: 'Settings', breadcrumb: 'Settings' },
@@ -272,6 +275,15 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         >
           <ArrowLeftRight className="w-4 h-4 shrink-0" />
           <span className="truncate">Transactions</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSelect('staff')}
+          className={navItemClass(activeSection === 'staff')}
+        >
+          <Briefcase className="w-4 h-4 shrink-0" />
+          <span className="truncate">Staff & Agents</span>
         </button>
 
         <button

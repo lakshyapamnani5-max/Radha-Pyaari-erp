@@ -26,6 +26,7 @@ export const TransactionsPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [byFilter, setByFilter] = useState('ALL');
   const [page, setPage] = useState(1);
   const pageSize = 12;
 
@@ -38,15 +39,23 @@ export const TransactionsPage: React.FC = () => {
     return db.transactions.filter((t) => {
       if (typeFilter !== 'ALL' && t.type !== typeFilter) return false;
       if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
+      if (byFilter !== 'ALL') {
+        if (byFilter === 'ADMIN') {
+          if (t.processedById && t.processedById !== 'ADMIN') return false;
+        } else if (t.processedById !== byFilter && t.processedBy !== byFilter) {
+          return false;
+        }
+      }
       if (!q) return true;
       return (
         t.referenceNo.toLowerCase().includes(q) ||
         t.memberName.toLowerCase().includes(q) ||
         t.memberId.toLowerCase().includes(q) ||
-        t.accountNumber.toLowerCase().includes(q)
+        t.accountNumber.toLowerCase().includes(q) ||
+        t.processedBy.toLowerCase().includes(q)
       );
     });
-  }, [db.transactions, query, typeFilter, statusFilter]);
+  }, [db.transactions, query, typeFilter, statusFilter, byFilter]);
 
   const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
 
@@ -128,7 +137,7 @@ export const TransactionsPage: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className="bg-white border border-[#E2DAC6] rounded-md p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="bg-white border border-[#E2DAC6] rounded-md p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="relative">
           <Search className="w-4 h-4 text-[#5C6B7C] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -138,7 +147,7 @@ export const TransactionsPage: React.FC = () => {
               setQuery(e.target.value);
               setPage(1);
             }}
-            placeholder="Search ref, member, account…"
+            placeholder="Search ref, member, account, staff…"
             className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8F6EF]/50 border border-[#D8D1C0] rounded text-[#172E47]"
           />
         </div>
@@ -154,6 +163,22 @@ export const TransactionsPage: React.FC = () => {
           {Object.values(TransactionType).map((type) => (
             <option key={type} value={type}>
               {type}
+            </option>
+          ))}
+        </select>
+        <select
+          value={byFilter}
+          onChange={(e) => {
+            setByFilter(e.target.value);
+            setPage(1);
+          }}
+          className="px-3 py-2 text-xs bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+        >
+          <option value="ALL">All Collectors (Admin & Staff)</option>
+          <option value="ADMIN">Admin Branch Counter</option>
+          {db.staff.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.fullName} ({s.id})
             </option>
           ))}
         </select>
@@ -223,7 +248,12 @@ export const TransactionsPage: React.FC = () => {
                       <StatusText status={t.status} />
                     </td>
                     <td className="px-4 py-2.5 text-[#5C6B7C] whitespace-nowrap">
-                      {t.processedBy}
+                      <p className="text-[#172E47]">{t.processedBy}</p>
+                      {(t.commissionEarned ?? 0) > 0 && (
+                        <p className="text-[10.5px] font-mono text-[#8C6D2E]">
+                          Comm: {formatINR(t.commissionEarned ?? 0)}
+                        </p>
+                      )}
                     </td>
                     <td
                       className={`px-4 py-2.5 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
