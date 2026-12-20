@@ -60,8 +60,12 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
   useEffect(() => {
     if (preselectedMemberId) {
       setSelectedMemberId(preselectedMemberId);
+    } else if (!selectedMemberId && db.members.length > 0) {
+      setSelectedMemberId(db.members[0].id);
+    } else if (selectedMemberId && !db.members.some((m) => m.id === selectedMemberId)) {
+      setSelectedMemberId(db.members[0]?.id || '');
     }
-  }, [preselectedMemberId]);
+  }, [preselectedMemberId, db.members, selectedMemberId]);
   const [openingDate, setOpeningDate] = useState(todayISO());
   const [initialDeposit, setInitialDeposit] = useState('5000');
   const [accountStatus, setAccountStatus] = useState<AccountStatus>(AccountStatus.Active);
@@ -250,15 +254,25 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
             </label>
             <select
               value={selectedMemberId}
+              disabled={db.members.length === 0}
               onChange={(e) => setSelectedMemberId(e.target.value)}
-              className="w-full px-3 py-2.5 text-sm bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+              className="w-full px-3 py-2.5 text-sm bg-white border border-[#D8D1C0] rounded text-[#172E47] disabled:bg-[#F8F6EF] disabled:text-[#5C6B7C]"
             >
-              {db.members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.id} — {m.fullName} ({m.mobile})
-                </option>
-              ))}
+              {db.members.length === 0 ? (
+                <option value="">No registered members yet — add a member first</option>
+              ) : (
+                db.members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.id} — {m.fullName} ({m.mobile})
+                  </option>
+                ))
+              )}
             </select>
+            {db.members.length === 0 && (
+              <p className="text-[11px] text-[#991B1B] mt-1">
+                Register a member in Members → Add Member before opening a savings account.
+              </p>
+            )}
           </div>
 
           {selectedMember && (

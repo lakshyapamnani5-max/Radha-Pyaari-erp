@@ -65,7 +65,8 @@ export interface AuthSession {
 
 export interface MemberCredentials {
   memberId: string;
-  password: string; // Synthetic prototype credential stored locally
+  email: string;
+  password: string;
   firstLoginCompleted: boolean;
   createdAt: string;
 }

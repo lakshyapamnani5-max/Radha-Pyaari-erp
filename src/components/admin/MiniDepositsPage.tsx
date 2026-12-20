@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Coins, Printer, History, Search } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AccountStatus, DepositFrequency, MDAccount } from '../../types';
@@ -25,6 +25,14 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
 
   const [query, setQuery] = useState('');
   const [memberId, setMemberId] = useState(db.members[0]?.id ?? '');
+
+  useEffect(() => {
+    if (!memberId && db.members.length > 0) {
+      setMemberId(db.members[0].id);
+    } else if (memberId && !db.members.some((m) => m.id === memberId)) {
+      setMemberId(db.members[0]?.id ?? '');
+    }
+  }, [db.members, memberId]);
   const [depositAmount, setDepositAmount] = useState('500');
   const [frequency, setFrequency] = useState<DepositFrequency>(DepositFrequency.Daily);
   const [openingDate, setOpeningDate] = useState(todayISO());
@@ -175,15 +183,25 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
               <label className="block font-medium text-[#172E47] mb-1">Select Member *</label>
               <select
                 value={memberId}
+                disabled={db.members.length === 0}
                 onChange={(e) => setMemberId(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+                className="w-full px-3 py-2.5 text-sm bg-white border border-[#D8D1C0] rounded text-[#172E47] disabled:bg-[#F8F6EF] disabled:text-[#5C6B7C]"
               >
-                {db.members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.id} — {m.fullName}
-                  </option>
-                ))}
+                {db.members.length === 0 ? (
+                  <option value="">No registered members yet — add a member first</option>
+                ) : (
+                  db.members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.id} — {m.fullName}
+                    </option>
+                  ))
+                )}
               </select>
+              {db.members.length === 0 && (
+                <p className="text-[11px] text-[#991B1B] mt-1">
+                  Register a member before creating a Mini Deposit account.
+                </p>
+              )}
             </div>
             <div>
               <label className="block font-medium text-[#172E47] mb-1">Account Number</label>
@@ -284,7 +302,8 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
             </button>
             <button
               type="submit"
-              className="px-5 py-2 bg-[#172E47] text-white font-medium rounded hover:bg-[#1E3A5A]"
+              disabled={!memberId || db.members.length === 0}
+              className="px-5 py-2 bg-[#172E47] text-white font-medium rounded hover:bg-[#1E3A5A] disabled:opacity-50"
             >
               Create MD Account
             </button>

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   AccountStatus,
   AppDatabase,
@@ -20,7 +20,7 @@ import {
 import {
   calculateFDMaturity,
   calculateRDMaturity,
-  createSeedDatabase,
+  createEmptyDatabase,
   generateRDSchedule,
   loadDatabase,
   loadSession,
@@ -32,6 +32,8 @@ import {
   saveSession,
 } from '../services/storage';
 import { addMonthsISO, todayISO } from '../services/format';
+import { initAnalytics } from '../firebase';
+import { pushDatabaseToRTDB, subscribeDatabaseFromRTDB } from '../services/firebaseSync';
 
 export interface ToastItem {
   id: string;
@@ -48,7 +50,7 @@ interface AppContextValue {
 
   // Auth
   loginAdmin: (email: string, password: string) => { ok: boolean; error?: string };
-  loginMember: (memberId: string, password: string) => { ok: boolean; error?: string; firstTime?: boolean };
+  loginMember: (email: string, password: string) => { ok: boolean; error?: string; firstTime?: boolean };
   completeMemberPasswordChange: (memberId: string, newPassword: string) => void;
   logout: () => void;
 
@@ -128,6 +130,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
   const [session, setSession] = useState<AuthSession | null>(() => loadSession());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const rtdbInitErrorShownRef = useRef(false);
+  const rtdbSeedAttemptedRef = useRef(false);
+  const dbRef = useRef(db);
+  dbRef.current = db;
 
   useEffect(() => {
     saveDatabase(db);
@@ -136,14 +142,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Sync changes across browser tabs if Admin ERP and Mobile Banking are opened side-by-side
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === 'radha_pyaari_erp_db_v1' && e.newValue) {
+      if (e.key === 'radha_pyaari_erp_db_v2' && e.newValue) {
         try {
           setDb(JSON.parse(e.newValue));
         } catch {
           // ignore corrupt external update
         }
       }
-      if (e.key === 'radha_pyaari_session_v1') {
+      if (e.key === 'radha_pyaari_session_v2') {
         setSession(e.newValue ? JSON.parse(e.newValue) : null);
       }
     };
@@ -163,13 +169,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const commitDb = useCallback((updater: (prev: AppDatabase) => AppDatabase) => {
-    setDb((prev) => {
-      const next = updater(prev);
-      saveDatabase(next);
-      return next;
-    });
-  }, []);
+  // Initialize Firebase Analytics and subscribe to Realtime Database
+  useEffect(() => {
+    void initAnalytics();
+
+    const unsubscribe = subscribeDatabaseFromRTDB(
+      (remoteDb) => {
+        rtdbInitErrorShownRef.current = false;
+        if (remoteDb) {
+          setDb(remoteDb);
+          saveDatabase(remoteDb);
+        } else if (!rtdbSeedAttemptedRef.current) {
+          rtdbSeedAttemptedRef.current = true;
+          pushDatabaseToRTDB(dbRef.current).catch((err) => {
+            if (!rtdbInitErrorShownRef.current) {
+              rtdbInitErrorShownRef.current = true;
+              notify(
+                `Firebase Realtime DB write failed: ${
+                  err instanceof Error ? err.message : 'check database rules'
+                }`,
+                'error'
+              );
+            }
+          });
+        }
+      },
+      (err) => {
+        if (!rtdbInitErrorShownRef.current) {
+          rtdbInitErrorShownRef.current = true;
+          notify(
+            `Firebase Realtime DB sync unavailable (${err.message}). Using local cache.`,
+            'info'
+          );
+        }
+      }
+    );
+
+    return () => unsubscribe();
+  }, [notify]);
+
+  const commitDb = useCallback(
+    (updater: (prev: AppDatabase) => AppDatabase) => {
+      setDb((prev) => {
+        const next = updater(prev);
+        saveDatabase(next);
+        pushDatabaseToRTDB(next).catch((err) => {
+          if (!rtdbInitErrorShownRef.current) {
+            rtdbInitErrorShownRef.current = true;
+            notify(
+              `Could not save to Firebase Realtime DB: ${
+                err instanceof Error ? err.message : 'check database rules'
+              }`,
+              'error'
+            );
+          }
+        });
+        return next;
+      });
+    },
+    [notify]
+  );
 
   const getMemberById = useCallback(
     (id: string) => db.members.find((m) => m.id === id),
@@ -198,18 +257,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const loginMember = useCallback(
-    (memberId: string, password: string) => {
-      const id = memberId.trim().toUpperCase();
-      const member = db.members.find((m) => m.id.toUpperCase() === id);
+    (email: string, password: string) => {
+      const normalized = email.trim().toLowerCase();
+      const member = db.members.find((m) => (m.email ?? '').trim().toLowerCase() === normalized);
       if (!member) {
-        return { ok: false, error: 'Member ID not found. Please check with the branch.' };
+        return { ok: false, error: 'No member account found for this email address.' };
       }
       if (member.status === MemberStatus.Inactive) {
         return { ok: false, error: 'This membership is currently inactive. Contact the branch.' };
       }
-      const cred = db.credentials.find((c) => c.memberId.toUpperCase() === id);
+      const cred = db.credentials.find(
+        (c) =>
+          (c.email ?? '').trim().toLowerCase() === normalized ||
+          c.memberId === member.id
+      );
       if (!cred || cred.password !== password) {
-        return { ok: false, error: 'Incorrect password for this Member ID.' };
+        return { ok: false, error: 'Incorrect password for this email address.' };
       }
       const nextSession: AuthSession = {
         role: UserRole.Member,
@@ -262,6 +325,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...prev.credentials,
           {
             memberId: id,
+            email: (data.email ?? '').trim().toLowerCase(),
             password: initialPassword,
             firstLoginCompleted: false,
             createdAt: new Date().toISOString(),
@@ -279,6 +343,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       commitDb((prev) => ({
         ...prev,
         members: prev.members.map((m) => (m.id === memberId ? { ...m, ...updates } : m)),
+        credentials:
+          updates.email !== undefined
+            ? prev.credentials.map((c) =>
+                c.memberId === memberId
+                  ? { ...c, email: updates.email!.trim().toLowerCase() }
+                  : c
+              )
+            : prev.credentials,
       }));
       notify('Member record updated.');
     },
@@ -941,9 +1013,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const resetDemoData = useCallback(() => {
-    const seed = createSeedDatabase();
-    commitDb(() => seed);
-    notify('Demo data has been reset to initial sample records.', 'info');
+    const empty = createEmptyDatabase();
+    commitDb(() => empty);
+    notify('All records have been cleared.', 'info');
   }, [commitDb, notify]);
 
   return (

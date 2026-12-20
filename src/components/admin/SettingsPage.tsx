@@ -76,8 +76,9 @@ export const SettingsPage: React.FC = () => {
       <div className="flex items-start gap-2.5 px-4 py-3 bg-[#EFE7D3]/50 border border-[#B99A55]/40 rounded text-xs text-[#172E47]">
         <ShieldAlert className="w-4 h-4 text-[#8C6D2E] shrink-0 mt-0.5" />
         <span>
-          <strong>Prototype Notice:</strong> {db.settings.ratesDisclaimer} All records use
-          synthetic data stored exclusively in browser LocalStorage.
+          <strong>Storage Notice:</strong> {db.settings.ratesDisclaimer} Records sync live with
+          Firebase Realtime Database (with local browser cache fallback) and KYC documents are
+          stored in Cloud Firestore. Use JSON backup below to export an offline copy.
         </span>
       </div>
 
@@ -254,7 +255,7 @@ export const SettingsPage: React.FC = () => {
       {/* LocalStorage Backup / Restore / Reset */}
       <section className="bg-white border border-[#E2DAC6] rounded-md p-5 space-y-4">
         <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-2 border-b border-[#EFECE4]">
-          LocalStorage Backup, Restore & Demo Reset
+          LocalStorage Backup, Restore & Data Reset
         </h3>
         <div className="flex flex-wrap items-center gap-3">
           <button
@@ -286,7 +287,7 @@ export const SettingsPage: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#991B1B] bg-white border border-[#DC2626]/40 hover:bg-[#FEF2F2] rounded"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Reset Demo Data
+            Clear All Records
           </button>
         </div>
       </section>
@@ -295,9 +296,9 @@ export const SettingsPage: React.FC = () => {
         open={confirmReset}
         onClose={() => setConfirmReset(false)}
         onConfirm={resetDemoData}
-        title="Reset All Demo Data?"
-        description="This will replace all current LocalStorage records (members, accounts, and transactions) with the original sample dataset."
-        confirmLabel="Reset Data"
+        title="Clear All Records?"
+        description="This will permanently erase all current LocalStorage records (members, accounts, and transactions) and start with an empty database."
+        confirmLabel="Clear All"
         destructive
       />
     </div>

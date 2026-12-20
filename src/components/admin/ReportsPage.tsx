@@ -43,7 +43,7 @@ export const ReportsPage: React.FC = () => {
   const printSocietySummary = () => {
     setPrintDoc({
       title: 'Society Financial Summary Report',
-      subtitle: 'Consolidated deposits & membership overview (synthetic demo records)',
+      subtitle: 'Consolidated deposits & membership overview',
       amountHighlight: { label: 'Total Deposit Portfolio', value: formatINR(grandTotal) },
       rows: [
         { label: 'Total Registered Members', value: String(db.members.length), mono: true },
@@ -101,27 +101,33 @@ export const ReportsPage: React.FC = () => {
           <p className="text-xs text-[#5C6B7C] mb-4 tabular-nums">
             Total combined corpus: <strong className="text-[#172E47]">{formatINR(grandTotal)}</strong>
           </p>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={pieData}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={56}
-                  outerRadius={92}
-                  paddingAngle={2}
-                >
-                  {pieData.map((_, idx) => (
-                    <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip formatter={(val) => formatINR(Number(val))} />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
-              </PieChart>
-            </ResponsiveContainer>
+          <div className="h-64 w-full flex items-center justify-center">
+            {pieData.length === 0 ? (
+              <p className="text-xs text-[#5C6B7C]">
+                No active deposit balances yet. Deposit mix will appear once accounts are funded.
+              </p>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={pieData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={56}
+                    outerRadius={92}
+                    paddingAngle={2}
+                  >
+                    {pieData.map((_, idx) => (
+                      <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(val) => formatINR(Number(val))} />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 

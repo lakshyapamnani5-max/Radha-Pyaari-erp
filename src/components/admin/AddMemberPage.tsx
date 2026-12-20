@@ -4,19 +4,21 @@ import { useApp } from '../../context/AppContext';
 import { KycStatus, Member, MemberStatus, MembershipType } from '../../types';
 import { nextMemberId } from '../../services/storage';
 import { todayISO } from '../../services/format';
+import { KycDocKey, saveKycDocToFirestore } from '../../services/firebaseSync';
 
 interface AddMemberPageProps {
   onComplete: () => void;
   onOpenSavings: (memberId: string) => void;
 }
 
-interface PreviewMap {
-  aadhaar?: { name: string; url: string; isImage: boolean };
-  pan?: { name: string; url: string; isImage: boolean };
-  addressProof?: { name: string; url: string; isImage: boolean };
-  photo?: { name: string; url: string; isImage: boolean };
-  signature?: { name: string; url: string; isImage: boolean };
+interface PreviewEntry {
+  name: string;
+  url: string;
+  isImage: boolean;
+  file: File;
 }
+
+type PreviewMap = Partial<Record<KycDocKey, PreviewEntry>>;
 
 export const AddMemberPage: React.FC<AddMemberPageProps> = ({
   onComplete,
@@ -29,6 +31,7 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
   const [createdPassword, setCreatedPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [previews, setPreviews] = useState<PreviewMap>({});
+  const [submitting, setSubmitting] = useState(false);
 
   // Cleanup ObjectURLs on unmount
   useEffect(() => {
@@ -99,6 +102,7 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
         name: file.name,
         url: URL.createObjectURL(file),
         isImage: file.type.startsWith('image/'),
+        file,
       },
     }));
   };
@@ -108,16 +112,23 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
     if (form.fullName.trim().length < 2) e.fullName = 'Enter member full name.';
     if (!form.fatherOrSpouseName.trim()) e.fatherOrSpouseName = 'Required.';
     if (!/^\d{10}$/.test(form.mobile.trim())) e.mobile = 'Enter a valid 10-digit mobile number.';
-    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
-      e.email = 'Invalid email format.';
+    const normalizedEmail = form.email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      e.email = 'Email is required for member login.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      e.email = 'Enter a valid email address.';
+    } else if (
+      db.members.some((m) => (m.email || '').trim().toLowerCase() === normalizedEmail)
+    ) {
+      e.email = 'A member with this email is already registered.';
     }
     if (!form.houseNo.trim() || !form.city.trim()) e.address = 'House number and city are required.';
     if (!/^\d{6}$/.test(form.pinCode.trim())) e.pinCode = 'Enter 6-digit PIN code.';
     if (!/^\d{12}$/.test(form.aadhaarNumber.replace(/\s/g, ''))) {
-      e.aadhaarNumber = 'Enter 12-digit synthetic Aadhaar number.';
+      e.aadhaarNumber = 'Enter a valid 12-digit Aadhaar number.';
     }
     if (!/^[A-Z]{5}\d{4}[A-Z]$/i.test(form.panNumber.trim())) {
-      e.panNumber = 'Enter valid synthetic PAN format (e.g. DEMOP1234K).';
+      e.panNumber = 'Enter a valid PAN format (e.g. ABCDE1234F).';
     }
     if (!form.nomineeName.trim()) e.nomineeName = 'Nominee full name required.';
     if (!/^\d{10}$/.test(form.nomineeMobile.trim())) {
@@ -130,63 +141,93 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
     return Object.keys(e).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (!validate()) {
       notify('Please fix the highlighted fields.', 'error');
       return;
     }
 
-    const member = registerMember(
-      {
-        fullName: form.fullName.trim(),
-        fatherOrSpouseName: form.fatherOrSpouseName.trim(),
-        dob: form.dob,
-        gender: form.gender,
-        maritalStatus: form.maritalStatus,
-        occupation: form.occupation.trim() || 'Self-Employed',
-        annualIncome: Number(form.annualIncome) || 0,
-        mobile: form.mobile.trim(),
-        altMobile: form.altMobile.trim() || undefined,
-        email: form.email.trim() || undefined,
-        houseNo: form.houseNo.trim(),
-        street: form.street.trim(),
-        area: form.area.trim(),
-        city: form.city.trim(),
-        state: form.state.trim(),
-        pinCode: form.pinCode.trim(),
-        aadhaarNumber: form.aadhaarNumber.replace(/\s/g, ''),
-        panNumber: form.panNumber.trim().toUpperCase(),
-        kycStatus: form.kycStatus,
-        kycDocs: {
-          aadhaarFileName: previews.aadhaar ? `ref_${previews.aadhaar.name}` : undefined,
-          panFileName: previews.pan ? `ref_${previews.pan.name}` : undefined,
-          addressProofFileName: previews.addressProof
-            ? `ref_${previews.addressProof.name}`
-            : undefined,
-          photoFileName: previews.photo ? `ref_${previews.photo.name}` : undefined,
-          signatureFileName: previews.signature ? `ref_${previews.signature.name}` : undefined,
+    setSubmitting(true);
+    try {
+      const member = registerMember(
+        {
+          fullName: form.fullName.trim(),
+          fatherOrSpouseName: form.fatherOrSpouseName.trim(),
+          dob: form.dob,
+          gender: form.gender,
+          maritalStatus: form.maritalStatus,
+          occupation: form.occupation.trim() || 'Self-Employed',
+          annualIncome: Number(form.annualIncome) || 0,
+          mobile: form.mobile.trim(),
+          altMobile: form.altMobile.trim() || undefined,
+          email: form.email.trim().toLowerCase(),
+          houseNo: form.houseNo.trim(),
+          street: form.street.trim(),
+          area: form.area.trim(),
+          city: form.city.trim(),
+          state: form.state.trim(),
+          pinCode: form.pinCode.trim(),
+          aadhaarNumber: form.aadhaarNumber.replace(/\s/g, ''),
+          panNumber: form.panNumber.trim().toUpperCase(),
+          kycStatus: form.kycStatus,
+          kycDocs: {
+            aadhaarFileName: previews.aadhaar?.name,
+            panFileName: previews.pan?.name,
+            addressProofFileName: previews.addressProof?.name,
+            photoFileName: previews.photo?.name,
+            signatureFileName: previews.signature?.name,
+          },
+          nominee: {
+            fullName: form.nomineeName.trim(),
+            relationship: form.nomineeRelationship,
+            dob: form.nomineeDob,
+            gender: form.nomineeGender,
+            mobile: form.nomineeMobile.trim(),
+            address:
+              form.nomineeAddress.trim() ||
+              `${form.houseNo}, ${form.street}, ${form.city}, ${form.state} - ${form.pinCode}`,
+          },
+          membershipType: form.membershipType,
+          joiningDate: form.joiningDate,
+          status: form.status,
         },
-        nominee: {
-          fullName: form.nomineeName.trim(),
-          relationship: form.nomineeRelationship,
-          dob: form.nomineeDob,
-          gender: form.nomineeGender,
-          mobile: form.nomineeMobile.trim(),
-          address:
-            form.nomineeAddress.trim() ||
-            `${form.houseNo}, ${form.street}, ${form.city}, ${form.state} - ${form.pinCode}`,
-        },
-        membershipType: form.membershipType,
-        joiningDate: form.joiningDate,
-        status: form.status,
-      },
-      form.password
-    );
+        form.password
+      );
 
-    setCreatedPassword(form.password);
-    setCreatedMember(member);
-    notify(`Member ${member.id} registered successfully.`);
+      const uploadEntries = (Object.entries(previews) as [KycDocKey, PreviewEntry | undefined][]).filter(
+        (entry): entry is [KycDocKey, PreviewEntry] => Boolean(entry[1])
+      );
+
+      let uploadedCount = 0;
+      const failedDocs: string[] = [];
+      for (const [docKey, entry] of uploadEntries) {
+        try {
+          await saveKycDocToFirestore(member.id, docKey, entry.file);
+          uploadedCount += 1;
+        } catch (err) {
+          failedDocs.push(
+            `${docKey} (${err instanceof Error ? err.message : 'upload failed'})`
+          );
+        }
+      }
+
+      setCreatedPassword(form.password);
+      setCreatedMember(member);
+      if (failedDocs.length > 0) {
+        notify(
+          `Member ${member.id} registered. Some KYC files failed to upload to Firestore: ${failedDocs.join(', ')}`,
+          'error'
+        );
+      } else if (uploadedCount > 0) {
+        notify(`Member ${member.id} registered and ${uploadedCount} KYC file(s) saved to Firestore.`);
+      } else {
+        notify(`Member ${member.id} registered successfully.`);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (createdMember) {
@@ -212,10 +253,16 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
             <p className="text-sm font-semibold text-[#172E47]">{createdMember.fullName}</p>
           </div>
           <div>
+            <p className="text-[#5C6B7C]">Login Email</p>
+            <p className="font-mono text-sm font-semibold text-[#172E47] break-all">
+              {createdMember.email}
+            </p>
+          </div>
+          <div>
             <p className="text-[#5C6B7C]">Mobile Banking Password</p>
             <p className="font-mono text-sm font-semibold text-[#8C6D2E]">{createdPassword}</p>
           </div>
-          <div>
+          <div className="sm:col-span-2">
             <p className="text-[#5C6B7C]">Membership Type & KYC</p>
             <p className="text-sm text-[#172E47]">
               {createdMember.membershipType} · {createdMember.kycStatus}
@@ -281,12 +328,13 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
         </div>
       </div>
 
-      {/* Synthetic Notice */}
+      {/* Cloud Storage Notice */}
       <div className="flex items-start gap-2.5 px-4 py-3 bg-[#EFE7D3]/50 border border-[#B99A55]/40 rounded text-xs text-[#172E47]">
         <ShieldAlert className="w-4 h-4 text-[#8C6D2E] shrink-0 mt-0.5" />
         <span>
-          <strong>Synthetic Data Only:</strong> Enter fictional details for prototype testing.
-          Uploaded files are previewed in-memory only and never persisted in LocalStorage.
+          <strong>Firebase Connected:</strong> Member details sync to Firebase Realtime Database,
+          and uploaded KYC documents/images (Aadhaar, PAN, photo, address proof, signature) are
+          compressed and saved in Cloud Firestore.
         </span>
       </div>
 
@@ -414,11 +462,15 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
             />
           </div>
           <div>
-            <label className="block font-medium text-[#172E47] mb-1">Email</label>
+            <label className="block font-medium text-[#172E47] mb-1">
+              Email (used for Member Login) *
+            </label>
             <input
               type="email"
+              required
               value={form.email}
               onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+              placeholder="member@example.com"
               className={inputCls(errors.email)}
             />
             {errors.email && <p className="text-[11px] text-[#DC2626] mt-1">{errors.email}</p>}
@@ -486,19 +538,19 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
       {/* C. KYC Details */}
       <section className="bg-white border border-[#E2DAC6] rounded-md p-5">
         <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-3 mb-4 border-b border-[#EFECE4]">
-          C. KYC Details (Synthetic Reference Only)
+          C. KYC Details
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs mb-4">
           <div>
             <label className="block font-medium text-[#172E47] mb-1">
-              Synthetic Aadhaar Number *
+              Aadhaar Number *
             </label>
             <input
               type="text"
               maxLength={12}
               value={form.aadhaarNumber}
               onChange={(e) => setForm((p) => ({ ...p, aadhaarNumber: e.target.value }))}
-              placeholder="900010001234"
+              placeholder="12-digit Aadhaar"
               className={`${inputCls(errors.aadhaarNumber)} font-mono`}
             />
             {errors.aadhaarNumber && (
@@ -506,13 +558,13 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
             )}
           </div>
           <div>
-            <label className="block font-medium text-[#172E47] mb-1">Synthetic PAN Number *</label>
+            <label className="block font-medium text-[#172E47] mb-1">PAN Number *</label>
             <input
               type="text"
               maxLength={10}
               value={form.panNumber}
               onChange={(e) => setForm((p) => ({ ...p, panNumber: e.target.value.toUpperCase() }))}
-              placeholder="DEMOP1234K"
+              placeholder="ABCDE1234F"
               className={`${inputCls(errors.panNumber)} font-mono uppercase`}
             />
             {errors.panNumber && (
@@ -563,7 +615,7 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
                   {card.label}
                 </span>
                 <span className="text-[10px] text-[#5C6B7C] truncate max-w-full mt-0.5">
-                  {p ? p.name : 'Preview only'}
+                  {p ? p.name : 'Upload to Firestore'}
                 </span>
                 {errors[card.key] && (
                   <span className="text-[10px] text-[#DC2626] mt-0.5">{errors[card.key]}</span>
@@ -718,13 +770,17 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
           </h3>
           <div className="space-y-3 text-xs">
             <div>
-              <label className="block font-medium text-[#172E47] mb-1">Login Member ID</label>
+              <label className="block font-medium text-[#172E47] mb-1">Login Email</label>
               <input
-                type="text"
+                type="email"
                 readOnly
-                value={previewMemberId}
+                value={form.email.trim().toLowerCase()}
+                placeholder="Enter email in Section B above"
                 className="w-full px-3 py-2 bg-[#F8F6EF] border border-[#E2DAC6] rounded font-mono text-[#172E47]"
               />
+              <p className="text-[11px] text-[#5C6B7C] mt-1">
+                Members sign in to Mobile Banking using this email address and password.
+              </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -767,9 +823,10 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
         </button>
         <button
           type="submit"
-          className="px-6 py-2.5 text-sm font-semibold text-white bg-[#172E47] hover:bg-[#1E3A5A] rounded"
+          disabled={submitting}
+          className="px-6 py-2.5 text-sm font-semibold text-white bg-[#172E47] hover:bg-[#1E3A5A] rounded disabled:opacity-60"
         >
-          Register Member
+          {submitting ? 'Saving & Uploading KYC…' : 'Register Member'}
         </button>
       </div>
     </form>

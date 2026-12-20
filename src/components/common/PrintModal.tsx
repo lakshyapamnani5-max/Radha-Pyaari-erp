@@ -186,7 +186,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({ doc, onClose }) => {
           <div className="mt-8 pt-4 border-t border-[#E2DAC6] flex items-end justify-between gap-4">
             <p className="text-[11px] text-[#5C6B7C] max-w-md leading-relaxed">
               {doc.footerNote ??
-                'This is a computer-generated demonstration receipt/statement using synthetic data. Not valid for actual financial or legal operations.'}
+                'This is a computer-generated receipt/statement issued by the society. Retain for your records.'}
             </p>
             <div className="text-center shrink-0">
               <div className="w-40 border-b border-[#172E47] mb-1 h-7" />

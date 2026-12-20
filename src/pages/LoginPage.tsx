@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Eye,
   EyeOff,
-  UserRound,
+  Mail,
   Lock,
   Fingerprint,
   ShieldCheck,
@@ -27,12 +27,12 @@ export const LoginPage: React.FC = () => {
   const [showSplash, setShowSplash] = useState(false);
 
   // Member credentials
-  const [memberId, setMemberId] = useState('RP-MEM-1001');
-  const [memberPassword, setMemberPassword] = useState('member123');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberPassword, setMemberPassword] = useState('');
 
   // Admin credentials
-  const [email, setEmail] = useState('admin@radhapyaari.com');
-  const [adminPassword, setAdminPassword] = useState('admin123');
+  const [email, setEmail] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
 
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -44,17 +44,8 @@ export const LoginPage: React.FC = () => {
     setError('');
     setLoading(true);
 
-    // Allow logging in with either Member ID or linked Savings Account Number
-    let resolvedId = memberId.trim();
-    const matchedAccount = db.savingsAccounts.find(
-      (a) => a.accountNumber.toUpperCase() === resolvedId.toUpperCase()
-    );
-    if (matchedAccount) {
-      resolvedId = matchedAccount.memberId;
-    }
-
     window.setTimeout(() => {
-      const res = loginMember(resolvedId, memberPassword);
+      const res = loginMember(memberEmail.trim(), memberPassword);
       if (res.ok) {
         notify(
           res.firstTime
@@ -90,7 +81,7 @@ export const LoginPage: React.FC = () => {
   };
 
   const handleBiometricDemo = () => {
-    notify('Biometric login is simulated in this browser prototype. Use Member ID & PIN.', 'info');
+    notify('Biometric login is not configured on this device. Please sign in with your Email & Password.', 'info');
   };
 
   // Optional Splash Screen view matching Reference Screen 1
@@ -174,36 +165,38 @@ export const LoginPage: React.FC = () => {
             </p>
 
             <form onSubmit={handleMemberSubmit} className="w-full space-y-3.5">
-              {/* Member ID / Account Number Input */}
+              {/* Member Email Input */}
               <div className="relative">
-                <UserRound className="w-[18px] h-[18px] text-[#B99A55] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Mail className="w-[18px] h-[18px] text-[#B99A55] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
-                  id="member-id"
-                  type="text"
+                  id="member-email"
+                  type="email"
+                  autoComplete="email"
                   required
-                  value={memberId}
-                  onChange={(e) => setMemberId(e.target.value)}
-                  placeholder="Member ID / Account Number"
+                  value={memberEmail}
+                  onChange={(e) => setMemberEmail(e.target.value)}
+                  placeholder="Member Email Address"
                   className="w-full pl-11 pr-4 py-3 text-[13.5px] bg-white border border-[#DED6C3] rounded-xl text-[#112C48] placeholder:text-[#8E96A0] shadow-[0_1px_3px_rgba(17,44,72,0.04)] focus:outline-none focus:border-[#B99A55] focus:ring-1 focus:ring-[#B99A55]"
                 />
               </div>
 
-              {/* Login PIN Input */}
+              {/* Login Password / PIN Input */}
               <div className="relative">
                 <Lock className="w-[18px] h-[18px] text-[#B99A55] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="member-password"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   required
                   value={memberPassword}
                   onChange={(e) => setMemberPassword(e.target.value)}
-                  placeholder="Login PIN"
+                  placeholder="Password / Login PIN"
                   className="w-full pl-11 pr-11 py-3 text-[13.5px] bg-white border border-[#DED6C3] rounded-xl text-[#112C48] placeholder:text-[#8E96A0] shadow-[0_1px_3px_rgba(17,44,72,0.04)] focus:outline-none focus:border-[#B99A55] focus:ring-1 focus:ring-[#B99A55]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((p) => !p)}
-                  aria-label={showPassword ? 'Hide PIN' : 'Show PIN'}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                   className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#4E5D6D] hover:text-[#112C48]"
                 >
                   {showPassword ? (
@@ -214,23 +207,13 @@ export const LoginPage: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex items-center justify-between text-[12px] pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMemberId('RP-MEM-1001');
-                    setMemberPassword('member123');
-                  }}
-                  className="text-[#8E96A0] hover:text-[#112C48]"
-                >
-                  Demo: RP-MEM-1001
-                </button>
+              <div className="flex items-center justify-end text-[12px] pt-0.5">
                 <button
                   type="button"
                   onClick={() => setForgotOpen(true)}
                   className="font-semibold text-[#A88235] hover:text-[#112C48]"
                 >
-                  Forgot PIN?
+                  Forgot Password?
                 </button>
               </div>
 
@@ -271,15 +254,13 @@ export const LoginPage: React.FC = () => {
         <Modal
           open={forgotOpen}
           onClose={() => setForgotOpen(false)}
-          title="Forgot Login PIN?"
+          title="Forgot Password?"
           size="sm"
         >
           <p className="text-sm text-[#3F4E5F] leading-relaxed">
-            For security, Member Login PINs are reset in person at the{' '}
-            <strong>{db.settings.societyName}</strong> branch ({db.settings.contactPhone}).
-          </p>
-          <p className="text-xs text-[#8C6D2E] mt-3 font-mono bg-[#FAF6ED] border border-[#E5DCC7] rounded-lg p-3">
-            Demo member login: RP-MEM-1001 · member123
+            For security, member passwords are reset by an administrator at the{' '}
+            <strong>{db.settings.societyName}</strong> branch
+            {db.settings.contactPhone ? ` (${db.settings.contactPhone})` : ''}.
           </p>
         </Modal>
       </div>
@@ -318,7 +299,7 @@ export const LoginPage: React.FC = () => {
         </div>
         <p className="text-xs text-[#A3B1C2] flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-[#B99A55] shrink-0" />
-          <span>Prototype demonstration · Synthetic data stored locally</span>
+          <span>Firebase Realtime DB & Firestore connected · Member email authentication</span>
         </p>
       </div>
 
@@ -356,6 +337,7 @@ export const LoginPage: React.FC = () => {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  placeholder="admin@radhapyaari.com"
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D8D1C0] rounded text-[#172E47] focus:outline-none focus:border-[#172E47]"
                 />
               </div>
@@ -369,6 +351,7 @@ export const LoginPage: React.FC = () => {
                     required
                     value={adminPassword}
                     onChange={(e) => setAdminPassword(e.target.value)}
+                    placeholder="Enter administrator password"
                     className="w-full px-3.5 py-2.5 pr-10 text-sm bg-white border border-[#D8D1C0] rounded text-[#172E47] focus:outline-none focus:border-[#172E47]"
                   />
                   <button

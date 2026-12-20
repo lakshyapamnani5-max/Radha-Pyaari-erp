@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus, Printer, CalendarCheck, AlertTriangle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { RDAccount } from '../../types';
@@ -13,6 +13,14 @@ export const RecurringDepositsPage: React.FC = () => {
 
   const [openModal, setOpenModal] = useState(false);
   const [memberId, setMemberId] = useState(db.members[0]?.id ?? '');
+
+  useEffect(() => {
+    if (!memberId && db.members.length > 0) {
+      setMemberId(db.members[0].id);
+    } else if (memberId && !db.members.some((m) => m.id === memberId)) {
+      setMemberId(db.members[0]?.id ?? '');
+    }
+  }, [db.members, memberId]);
   const [monthlyAmount, setMonthlyAmount] = useState('2500');
   const [tenureMonths, setTenureMonths] = useState('12');
   const [rate, setRate] = useState(String(db.settings.rdInterestRate));
@@ -33,6 +41,10 @@ export const RecurringDepositsPage: React.FC = () => {
 
   const handleOpenRD = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!memberId) {
+      notify('Please register and select a member first.', 'error');
+      return;
+    }
     const amt = Number(monthlyAmount);
     if (amt < 100) {
       notify('Minimum monthly RD instalment is ₹100.', 'error');
@@ -111,7 +123,14 @@ export const RecurringDepositsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EFECE4] text-xs">
-              {db.rdAccounts.map((rd) => {
+              {db.rdAccounts.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-10 text-center text-xs text-[#5C6B7C]">
+                    No recurring deposits yet. Click &ldquo;Open RD Account&rdquo; to create one.
+                  </td>
+                </tr>
+              ) : (
+                db.rdAccounts.map((rd) => {
                 const member = db.members.find((m) => m.id === rd.memberId);
                 const paid = rd.installments.filter((i) => i.status === 'Paid').length;
                 const missed = rd.installments.filter((i) => i.status === 'Missed').length;
@@ -167,7 +186,8 @@ export const RecurringDepositsPage: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -185,15 +205,25 @@ export const RecurringDepositsPage: React.FC = () => {
             <label className="block font-medium text-[#172E47] mb-1">Select Member *</label>
             <select
               value={memberId}
+              disabled={db.members.length === 0}
               onChange={(e) => setMemberId(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+              className="w-full px-3 py-2 bg-white border border-[#D8D1C0] rounded text-[#172E47] disabled:bg-[#F8F6EF] disabled:text-[#5C6B7C]"
             >
-              {db.members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.id} — {m.fullName}
-                </option>
-              ))}
+              {db.members.length === 0 ? (
+                <option value="">No registered members yet — add a member first</option>
+              ) : (
+                db.members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.id} — {m.fullName}
+                  </option>
+                ))
+              )}
             </select>
+            {db.members.length === 0 && (
+              <p className="text-[11px] text-[#991B1B] mt-1">
+                Register a member before opening a recurring deposit.
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3.5">
             <div>
@@ -270,7 +300,8 @@ export const RecurringDepositsPage: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 bg-[#172E47] text-white font-medium rounded hover:bg-[#1E3A5A]"
+              disabled={!memberId || db.members.length === 0}
+              className="px-5 py-2 bg-[#172E47] text-white font-medium rounded hover:bg-[#1E3A5A] disabled:opacity-50"
             >
               Open RD & Collect #1
             </button>

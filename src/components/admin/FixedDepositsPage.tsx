@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus, Printer, RefreshCw, XCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AccountStatus, FDAccount, InterestPayoutType } from '../../types';
@@ -13,6 +13,14 @@ export const FixedDepositsPage: React.FC = () => {
 
   const [openModal, setOpenModal] = useState(false);
   const [memberId, setMemberId] = useState(db.members[0]?.id ?? '');
+
+  useEffect(() => {
+    if (!memberId && db.members.length > 0) {
+      setMemberId(db.members[0].id);
+    } else if (memberId && !db.members.some((m) => m.id === memberId)) {
+      setMemberId(db.members[0]?.id ?? '');
+    }
+  }, [db.members, memberId]);
   const [schemeId, setSchemeId] = useState(db.settings.fdSchemes[1]?.id ?? db.settings.fdSchemes[0]?.id ?? '');
   const [principal, setPrincipal] = useState('100000');
   const [openingDate, setOpeningDate] = useState(todayISO());
@@ -36,6 +44,10 @@ export const FixedDepositsPage: React.FC = () => {
 
   const handleOpenFD = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!memberId) {
+      notify('Please register and select a member first.', 'error');
+      return;
+    }
     if (!activeScheme || calcPrincipal < 1000) {
       notify('Minimum FD principal is ₹1,000.', 'error');
       return;
@@ -165,7 +177,14 @@ export const FixedDepositsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EFECE4] text-xs">
-              {db.fdAccounts.map((fd) => {
+              {db.fdAccounts.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-10 text-center text-xs text-[#5C6B7C]">
+                    No fixed deposits yet. Click &ldquo;Open Fixed Deposit&rdquo; to create one.
+                  </td>
+                </tr>
+              ) : (
+                db.fdAccounts.map((fd) => {
                 const member = db.members.find((m) => m.id === fd.memberId);
                 return (
                   <tr key={fd.id} className="hover:bg-[#F8F6EF]/50 transition-colors">
@@ -230,7 +249,8 @@ export const FixedDepositsPage: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -249,15 +269,25 @@ export const FixedDepositsPage: React.FC = () => {
             <label className="block font-medium text-[#172E47] mb-1">Select Member *</label>
             <select
               value={memberId}
+              disabled={db.members.length === 0}
               onChange={(e) => setMemberId(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+              className="w-full px-3 py-2 bg-white border border-[#D8D1C0] rounded text-[#172E47] disabled:bg-[#F8F6EF] disabled:text-[#5C6B7C]"
             >
-              {db.members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.id} — {m.fullName}
-                </option>
-              ))}
+              {db.members.length === 0 ? (
+                <option value="">No registered members yet — add a member first</option>
+              ) : (
+                db.members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.id} — {m.fullName}
+                  </option>
+                ))
+              )}
             </select>
+            {db.members.length === 0 && (
+              <p className="text-[11px] text-[#991B1B] mt-1">
+                Register a member before opening a fixed deposit.
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
@@ -346,7 +376,8 @@ export const FixedDepositsPage: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 bg-[#172E47] text-white font-medium rounded hover:bg-[#1E3A5A]"
+              disabled={!memberId || db.members.length === 0}
+              className="px-5 py-2 bg-[#172E47] text-white font-medium rounded hover:bg-[#1E3A5A] disabled:opacity-50"
             >
               Open FD & Print Receipt
             </button>

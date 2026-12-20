@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   Eye,
@@ -7,6 +7,7 @@ import {
   UserPlus,
   ArrowUpDown,
   Wallet,
+  FileText,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { KycStatus, Member, MemberStatus, MembershipType } from '../../types';
@@ -21,6 +22,11 @@ import { MemberAvatar, StatusText } from '../common/StatusText';
 import { Pagination } from '../common/Pagination';
 import { ConfirmDialog, Modal } from '../common/Modal';
 import { EmptyState } from '../common/EmptyState';
+import {
+  getMemberKycDocsFromFirestore,
+  KycDocKey,
+  StoredKycDoc,
+} from '../../services/firebaseSync';
 
 interface MembersPageProps {
   onAddMember: () => void;
@@ -45,9 +51,42 @@ export const MembersPage: React.FC<MembersPageProps> = ({
   const pageSize = 8;
 
   const [viewMember, setViewMember] = useState<Member | null>(null);
+  const [kycDocsMap, setKycDocsMap] = useState<Partial<Record<KycDocKey, StoredKycDoc>>>({});
+  const [kycDocsLoading, setKycDocsLoading] = useState(false);
+  const [kycDocsError, setKycDocsError] = useState<string | null>(null);
   const [editMember, setEditMember] = useState<Member | null>(null);
   const [editForm, setEditForm] = useState<Partial<Member>>({});
   const [confirmToggle, setConfirmToggle] = useState<Member | null>(null);
+
+  useEffect(() => {
+    if (!viewMember) {
+      setKycDocsMap({});
+      setKycDocsError(null);
+      setKycDocsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setKycDocsLoading(true);
+    setKycDocsError(null);
+    getMemberKycDocsFromFirestore(viewMember.id)
+      .then((docs) => {
+        if (!cancelled) setKycDocsMap(docs);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setKycDocsMap({});
+          setKycDocsError(
+            err instanceof Error ? err.message : 'Unable to load documents from Firestore.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setKycDocsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [viewMember]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -61,6 +100,7 @@ export const MembersPage: React.FC<MembersPageProps> = ({
           m.id.toLowerCase().includes(q) ||
           m.fullName.toLowerCase().includes(q) ||
           m.mobile.includes(q) ||
+          (m.email || '').toLowerCase().includes(q) ||
           (m.city || '').toLowerCase().includes(q)
         );
       })
@@ -98,7 +138,19 @@ export const MembersPage: React.FC<MembersPageProps> = ({
   const saveEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editMember) return;
-    updateMember(editMember.id, editForm);
+    const normalizedEmail = (editForm.email ?? '').trim().toLowerCase();
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      notify('Enter a valid email address for member login.', 'error');
+      return;
+    }
+    const duplicate = db.members.some(
+      (m) => m.id !== editMember.id && (m.email || '').trim().toLowerCase() === normalizedEmail
+    );
+    if (duplicate) {
+      notify('Another member is already registered with this email.', 'error');
+      return;
+    }
+    updateMember(editMember.id, { ...editForm, email: normalizedEmail });
     setEditMember(null);
   };
 
@@ -145,7 +197,7 @@ export const MembersPage: React.FC<MembersPageProps> = ({
               setQuery(e.target.value);
               setPage(1);
             }}
-            placeholder="Search name, ID, mobile…"
+            placeholder="Search name, ID, email, mobile…"
             className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8F6EF]/50 border border-[#D8D1C0] rounded text-[#172E47] focus:outline-none focus:border-[#172E47]"
           />
         </div>
@@ -191,8 +243,12 @@ export const MembersPage: React.FC<MembersPageProps> = ({
       {/* Table */}
       {filtered.length === 0 ? (
         <EmptyState
-          title="No members match your filters"
-          description="Try clearing search criteria or register a new member to get started."
+          title={db.members.length === 0 ? 'No members registered yet' : 'No members match your filters'}
+          description={
+            db.members.length === 0
+              ? 'Register your first member to create their profile and email login credentials.'
+              : 'Try clearing search criteria or register a new member to get started.'
+          }
           actionLabel="Add Member"
           onAction={onAddMember}
         />
@@ -388,7 +444,12 @@ export const MembersPage: React.FC<MembersPageProps> = ({
               <div className="space-y-1.5">
                 <h4 className="font-semibold text-[#172E47] mb-1">Personal & Contact</h4>
                 <p><span className="text-[#5C6B7C]">Mobile:</span> <span className="font-mono">{viewMember.mobile}</span></p>
-                {viewMember.email && <p><span className="text-[#5C6B7C]">Email:</span> {viewMember.email}</p>}
+                {viewMember.email && (
+                  <p>
+                    <span className="text-[#5C6B7C]">Login Email:</span>{' '}
+                    <span className="font-mono break-all">{viewMember.email}</span>
+                  </p>
+                )}
                 <p><span className="text-[#5C6B7C]">DOB:</span> {formatDate(viewMember.dob)} · {viewMember.gender}</p>
                 <p><span className="text-[#5C6B7C]">Annual Income:</span> <span className="tabular-nums">{formatINR(viewMember.annualIncome)}</span></p>
                 <p><span className="text-[#5C6B7C]">Address:</span> {formatAddress(viewMember)}</p>
@@ -437,6 +498,65 @@ export const MembersPage: React.FC<MembersPageProps> = ({
                 </div>
               </div>
             )}
+
+            <div className="pt-4 border-t border-[#EFECE4]">
+              <h4 className="font-semibold text-[#172E47] mb-2">
+                Uploaded KYC Documents (Firestore)
+              </h4>
+              {kycDocsLoading ? (
+                <p className="text-xs text-[#5C6B7C]">Loading stored KYC documents…</p>
+              ) : kycDocsError ? (
+                <p className="text-xs text-[#991B1B]">
+                  Could not load KYC documents from Firestore: {kycDocsError}
+                </p>
+              ) : Object.keys(kycDocsMap).length === 0 ? (
+                <p className="text-xs text-[#5C6B7C]">
+                  No KYC documents uploaded to Firestore for this member yet.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                  {(
+                    [
+                      ['photo', 'Photograph'],
+                      ['aadhaar', 'Aadhaar'],
+                      ['pan', 'PAN'],
+                      ['addressProof', 'Address Proof'],
+                      ['signature', 'Signature'],
+                    ] as [KycDocKey, string][]
+                  ).map(([key, label]) => {
+                    const docItem = kycDocsMap[key];
+                    if (!docItem) return null;
+                    const isImage = docItem.mimeType.startsWith('image/');
+                    return (
+                      <div
+                        key={key}
+                        className="border border-[#E2DAC6] rounded p-2 bg-[#F8F6EF]/60 flex flex-col items-center text-center"
+                      >
+                        {isImage ? (
+                          <img
+                            src={docItem.dataUrl}
+                            alt={label}
+                            className="w-full h-20 object-cover rounded border border-[#E2DAC6] mb-1.5 bg-white"
+                          />
+                        ) : (
+                          <div className="w-full h-20 rounded border border-[#E2DAC6] mb-1.5 bg-white flex items-center justify-center">
+                            <FileText className="w-6 h-6 text-[#172E47]" />
+                          </div>
+                        )}
+                        <span className="text-[11px] font-medium text-[#172E47]">{label}</span>
+                        <a
+                          href={docItem.dataUrl}
+                          download={docItem.fileName}
+                          className="text-[10px] text-[#8C6D2E] hover:underline mt-0.5 truncate max-w-full"
+                        >
+                          Download
+                        </a>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </Modal>
@@ -471,9 +591,10 @@ export const MembersPage: React.FC<MembersPageProps> = ({
               />
             </div>
             <div>
-              <label className="block font-medium text-[#172E47] mb-1">Email</label>
+              <label className="block font-medium text-[#172E47] mb-1">Login Email *</label>
               <input
                 type="email"
+                required
                 value={editForm.email ?? ''}
                 onChange={(e) => setEditForm((p) => ({ ...p, email: e.target.value }))}
                 className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"

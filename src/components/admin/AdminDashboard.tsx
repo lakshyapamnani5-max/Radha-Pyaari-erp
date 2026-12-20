@@ -182,7 +182,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             Society Snapshot
           </h2>
           <p className="text-xs text-[#5C6B7C] mt-0.5">
-            Live figures computed directly from local society records · Demo data only
+            Live figures computed directly from local society records
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -314,18 +314,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             </button>
           </div>
           <div className="divide-y divide-[#EFECE4] flex-1">
-            {recentMembers.map((m) => (
-              <div key={m.id} className="py-3 first:pt-0 last:pb-0 flex items-center gap-3">
-                <MemberAvatar name={m.fullName} color={m.avatarColor} size="sm" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-[#172E47] truncate">{m.fullName}</p>
-                  <p className="text-[11px] text-[#5C6B7C] font-mono">
-                    {m.id} · {formatDate(m.joiningDate)}
-                  </p>
-                </div>
-                <StatusText status={m.kycStatus} />
+            {recentMembers.length === 0 ? (
+              <div className="py-10 text-center">
+                <p className="text-xs text-[#5C6B7C]">No members registered yet.</p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('members-add')}
+                  className="mt-2.5 text-xs font-medium text-[#8C6D2E] hover:text-[#172E47]"
+                >
+                  + Register first member
+                </button>
               </div>
-            ))}
+            ) : (
+              recentMembers.map((m) => (
+                <div key={m.id} className="py-3 first:pt-0 last:pb-0 flex items-center gap-3">
+                  <MemberAvatar name={m.fullName} color={m.avatarColor} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-[#172E47] truncate">{m.fullName}</p>
+                    <p className="text-[11px] text-[#5C6B7C] font-mono">
+                      {m.id} · {formatDate(m.joiningDate)}
+                    </p>
+                  </div>
+                  <StatusText status={m.kycStatus} />
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>
@@ -463,43 +476,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EFECE4] text-xs">
-              {recentTxns.map((txn) => (
-                <tr key={txn.id} className="hover:bg-[#F8F6EF]/50 transition-colors">
-                  <td className="px-5 py-2.5 font-mono text-[#172E47] whitespace-nowrap">
-                    {txn.referenceNo}
-                  </td>
-                  <td className="px-4 py-2.5 text-[#172E47] whitespace-nowrap">
-                    {txn.memberName}
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-[#5C6B7C] whitespace-nowrap">
-                    {txn.accountNumber}
-                  </td>
-                  <td className="px-4 py-2.5 text-[#172E47] whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1">
-                      {txn.direction === 'credit' ? (
-                        <ArrowDownLeft className="w-3.5 h-3.5 text-[#166534]" />
-                      ) : (
-                        <ArrowUpRight className="w-3.5 h-3.5 text-[#991B1B]" />
-                      )}
-                      {txn.type}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5 text-[#5C6B7C] whitespace-nowrap">
-                    {formatDate(txn.dateTime)}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <StatusText status={txn.status} />
-                  </td>
-                  <td
-                    className={`px-5 py-2.5 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
-                      txn.direction === 'credit' ? 'text-[#166534]' : 'text-[#991B1B]'
-                    }`}
-                  >
-                    {txn.direction === 'credit' ? '+' : '−'}
-                    {formatINR(txn.amount)}
+              {recentTxns.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-10 text-center text-xs text-[#5C6B7C]">
+                    No transactions recorded yet.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                recentTxns.map((txn) => (
+                  <tr key={txn.id} className="hover:bg-[#F8F6EF]/50 transition-colors">
+                    <td className="px-5 py-2.5 font-mono text-[#172E47] whitespace-nowrap">
+                      {txn.referenceNo}
+                    </td>
+                    <td className="px-4 py-2.5 text-[#172E47] whitespace-nowrap">
+                      {txn.memberName}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-[#5C6B7C] whitespace-nowrap">
+                      {txn.accountNumber}
+                    </td>
+                    <td className="px-4 py-2.5 text-[#172E47] whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">
+                        {txn.direction === 'credit' ? (
+                          <ArrowDownLeft className="w-3.5 h-3.5 text-[#166534]" />
+                        ) : (
+                          <ArrowUpRight className="w-3.5 h-3.5 text-[#991B1B]" />
+                        )}
+                        {txn.type}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 text-[#5C6B7C] whitespace-nowrap">
+                      {formatDate(txn.dateTime)}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <StatusText status={txn.status} />
+                    </td>
+                    <td
+                      className={`px-5 py-2.5 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                        txn.direction === 'credit' ? 'text-[#166534]' : 'text-[#991B1B]'
+                      }`}
+                    >
+                      {txn.direction === 'credit' ? '+' : '−'}
+                      {formatINR(txn.amount)}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
