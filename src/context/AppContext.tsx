@@ -133,6 +133,7 @@ interface AppContextValue {
   savingsDeposit: (accountId: string, amount: number, remarks?: string) => TransactionRecord | null;
   savingsWithdraw: (accountId: string, amount: number, remarks?: string) => { ok: boolean; error?: string; txn?: TransactionRecord };
   updateSavingsStatus: (accountId: string, status: AccountStatus, remarks?: string) => void;
+  updateSavingsLien: (accountId: string, lienAmount: number, remarks?: string) => { ok: boolean; error?: string };
   saveSavingsMonthlyClosings: (accountId: string) => void;
   approveSavingsInterestCredit: (input: {
     accountId: string;
@@ -1166,8 +1167,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, error: `Cannot withdraw while account is ${acc.status}.` };
       }
       if (amount <= 0) return { ok: false, error: 'Enter a valid withdrawal amount.' };
-      if (amount > acc.balance) {
-        return { ok: false, error: 'Insufficient balance in this savings account.' };
+      const lienHeld = acc.lienAmount ?? 0;
+      const availableBalance = Math.max(0, acc.balance - lienHeld);
+      if (amount > availableBalance) {
+        return {
+          ok: false,
+          error:
+            lienHeld > 0
+              ? `Insufficient available balance. ₹${lienHeld.toLocaleString('en-IN')} is held under lien (Available: ₹${availableBalance.toLocaleString('en-IN')}).`
+              : 'Insufficient balance in this savings account.',
+        };
       }
       const member = db.members.find((m) => m.id === acc.memberId);
       const newBalance = acc.balance - amount;
@@ -1228,6 +1237,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
       }));
       notify(`Savings account status updated to ${status}.`);
+    },
+    [commitDb, notify]
+  );
+
+  const updateSavingsLien = useCallback(
+    (accountId: string, lienAmount: number, remarks?: string) => {
+      const acc = dbRef.current.savingsAccounts.find((a) => a.id === accountId);
+      if (!acc) return { ok: false, error: 'Savings account not found.' };
+      const cleanAmount = Math.round((Number(lienAmount) || 0) * 100) / 100;
+      if (cleanAmount < 0) {
+        return { ok: false, error: 'Lien amount cannot be negative.' };
+      }
+      if (cleanAmount > acc.balance) {
+        return {
+          ok: false,
+          error: `Lien amount cannot exceed account balance (₹${acc.balance.toLocaleString('en-IN')}).`,
+        };
+      }
+      const lienRate = dbRef.current.settings.savingsLienInterestRate ?? 18;
+      commitDb((prev) => ({
+        ...prev,
+        savingsAccounts: prev.savingsAccounts.map((a) =>
+          a.id === accountId
+            ? {
+                ...a,
+                lienAmount: cleanAmount,
+                lienInterestRate: cleanAmount > 0 ? lienRate : undefined,
+                lienDate: cleanAmount > 0 ? todayISO() : undefined,
+                lienRemarks: cleanAmount > 0 ? remarks?.trim() || undefined : undefined,
+              }
+            : a
+        ),
+      }));
+      notify(
+        cleanAmount > 0
+          ? `Lien of ₹${cleanAmount.toLocaleString('en-IN')} placed at ${lienRate}% per month.`
+          : 'Savings lien released.'
+      );
+      return { ok: true };
     },
     [commitDb, notify]
   );
@@ -1986,6 +2034,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         savingsDeposit,
         savingsWithdraw,
         updateSavingsStatus,
+        updateSavingsLien,
         saveSavingsMonthlyClosings,
         approveSavingsInterestCredit,
         openMDAccount,

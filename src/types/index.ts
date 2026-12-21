@@ -179,6 +179,10 @@ export interface SavingsAccount {
   status: AccountStatus;
   remarks?: string;
   interestRate: number; // Illustrative demo rate
+  lienAmount?: number;
+  lienInterestRate?: number; // % per month
+  lienDate?: string;
+  lienRemarks?: string;
   monthlyClosingBalances?: Record<string, number>; // Keyed by 'YYYY-MM'
   interestCredits?: SavingsInterestCreditRecord[];
   openedById?: string;
@@ -293,6 +297,7 @@ export interface AppSettings {
   contactEmail: string;
   savingsInterestRate: number;
   seniorCitizenSavingsInterestRate?: number;
+  savingsLienInterestRate?: number; // % per month
   mdInterestRate: number;
   rdInterestRate: number;
   rdPenaltyPerMissedMonth: number;

@@ -153,6 +153,11 @@ export const MobileAccounts: React.FC<MobileAccountsProps> = ({
             <p className="text-[30px] font-bold tracking-tight tabular-nums leading-tight mt-3">
               {formatINR(selected.balance, true)}
             </p>
+            {(selected.lienAmount ?? 0) > 0 && (
+              <p className="text-[11px] text-[#F5D791] mt-1 font-mono">
+                Lien: {formatINR(selected.lienAmount ?? 0)} ({selected.lienInterestRate ?? 18}%/mo) · Avail: {formatINR(Math.max(0, selected.balance - (selected.lienAmount ?? 0)))}
+              </p>
+            )}
           </div>
           <PiggyBankGoldIcon className="w-[74px] h-[68px] shrink-0" />
         </div>
@@ -313,6 +318,22 @@ export const MobileAccounts: React.FC<MobileAccountsProps> = ({
             <span className="text-[#5C6B7C]">Opening Date</span>
             <span className="text-[#112C48]">{formatDate(selected.openingDate)}</span>
           </div>
+          {(selected.lienAmount ?? 0) > 0 && (
+            <>
+              <div className="flex justify-between py-1.5 border-b border-[#EFECE4]">
+                <span className="text-[#5C6B7C]">Lien Amount</span>
+                <span className="font-mono font-semibold text-[#991B1B]">
+                  {formatINR(selected.lienAmount ?? 0, true)} ({selected.lienInterestRate ?? 18}%/mo)
+                </span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#EFECE4]">
+                <span className="text-[#5C6B7C]">Available Balance</span>
+                <span className="font-mono font-semibold text-[#166534]">
+                  {formatINR(Math.max(0, selected.balance - (selected.lienAmount ?? 0)), true)}
+                </span>
+              </div>
+            </>
+          )}
           <div className="flex justify-between py-1.5 border-b border-[#EFECE4]">
             <span className="text-[#5C6B7C]">Interest Rate (Demo)</span>
             <span className="text-[#112C48]">{selected.interestRate}% p.a.</span>
