@@ -3,6 +3,7 @@ import { getAnalytics, isSupported, Analytics } from 'firebase/analytics';
 import {
   getAuth,
   createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import { getDatabase } from 'firebase/database';
@@ -29,22 +30,42 @@ export const rtdb = getDatabase(app);
 export const firestore = getFirestore(app);
 
 /**
- * Creates a new member account in Firebase Authentication using a secondary app
- * instance so the currently signed-in Admin session is NOT interrupted.
+ * Creates a new member/staff account in Firebase Authentication using a secondary app
+ * instance so the currently signed-in Admin/Staff session is NOT interrupted.
+ * If the Auth user already exists from a previous attempt whose DB save failed,
+ * verifies the password on the secondary app and returns its UID.
  */
 export async function createMemberAuthUser(
   email: string,
-  password: string
+  password: string,
+  allowExistingWithSamePassword = false
 ): Promise<string> {
   const secondaryName = 'memberCreator';
   const secondaryApp =
     getApps().find((a) => a.name === secondaryName) ??
     initializeApp(firebaseConfig, secondaryName);
   const secondaryAuth = getAuth(secondaryApp);
-  const credential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
-  const uid = credential.user.uid;
-  await firebaseSignOut(secondaryAuth);
-  return uid;
+  try {
+    const credential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+    const uid = credential.user.uid;
+    await firebaseSignOut(secondaryAuth);
+    return uid;
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : '';
+    if (allowExistingWithSamePassword && code === 'auth/email-already-in-use') {
+      try {
+        const existing = await signInWithEmailAndPassword(secondaryAuth, email, password);
+        const uid = existing.user.uid;
+        await firebaseSignOut(secondaryAuth);
+        return uid;
+      } catch {
+        // Password didn't match or other error — rethrow original email-already-in-use error
+        throw err;
+      }
+    }
+    throw err;
+  }
 }
 
 export function formatFirebaseAuthError(err: unknown): string {

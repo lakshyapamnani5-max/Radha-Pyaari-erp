@@ -1,10 +1,11 @@
-import { ref, get, onValue, set } from 'firebase/database';
+import { ref, get, onValue, set, runTransaction, goOnline } from 'firebase/database';
 import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 import { rtdb, firestore } from '../firebase';
-import { AppDatabase, FDScheme, RDAccount, RDInstallment } from '../types';
+import { AppDatabase, FDScheme, RDAccount, RDInstallment, StaffMember, StaffStatus } from '../types';
 import { createDefaultSettings, createEmptyDatabase } from './storage';
 
 const RTDB_ROOT_PATH = 'radha_pyaari/db';
+const RTDB_STAFF_AUTH_PATH = 'radha_pyaari/staffAuth';
 const MAX_FIRESTORE_DATA_URL_BYTES = 700_000;
 
 export type KycDocKey = 'aadhaar' | 'pan' | 'addressProof' | 'photo' | 'signature';
@@ -88,6 +89,68 @@ export async function fetchDatabaseFromRTDB(): Promise<AppDatabase | null> {
 export async function pushDatabaseToRTDB(db: AppDatabase): Promise<void> {
   const dbRef = ref(rtdb, RTDB_ROOT_PATH);
   await set(dbRef, sanitizeForRTDB(db));
+}
+
+/**
+ * Atomically merges an update onto the latest server snapshot in Realtime DB.
+ * Prevents one PC from overwriting accounts, members, staff, or transactions
+ * created on another PC.
+ */
+export async function updateDatabaseInRTDB(
+  updater: (current: AppDatabase) => AppDatabase,
+  fallbackDb: AppDatabase
+): Promise<AppDatabase> {
+  const dbRef = ref(rtdb, RTDB_ROOT_PATH);
+  let lastComputed: AppDatabase = fallbackDb;
+  const result = await runTransaction(
+    dbRef,
+    (currentRaw) => {
+      const base =
+        currentRaw && typeof currentRaw === 'object'
+          ? normalizeDatabase(currentRaw)
+          : fallbackDb;
+      const next = updater(base);
+      lastComputed = next;
+      return sanitizeForRTDB(next);
+    },
+    { applyLocally: false }
+  );
+  if (!result.committed) {
+    throw new Error('Database update could not be committed. Please try again.');
+  }
+  return result.snapshot.exists()
+    ? normalizeDatabase(result.snapshot.val())
+    : lastComputed;
+}
+
+export function ensureRTDBOnline(): void {
+  try {
+    goOnline(rtdb);
+  } catch {
+    // ignore if already online
+  }
+}
+
+/**
+ * Maintains a sibling lookup map (`radha_pyaari/staffAuth/{authUid}: true`)
+ * so Realtime Database rules can securely grant write access to active staff
+ * without allowing regular members to overwrite the database.
+ * Only callable by the admin account under the recommended RTDB rules.
+ */
+export function buildStaffAuthIndex(staff: StaffMember[]): Record<string, boolean> {
+  const index: Record<string, boolean> = {};
+  for (const s of staff) {
+    if (s.authUid && s.status === StaffStatus.Active) {
+      index[s.authUid] = true;
+    }
+  }
+  return index;
+}
+
+export async function syncStaffAuthIndexToRTDB(staff: StaffMember[]): Promise<void> {
+  const indexRef = ref(rtdb, RTDB_STAFF_AUTH_PATH);
+  const index = buildStaffAuthIndex(staff);
+  await set(indexRef, Object.keys(index).length > 0 ? index : null);
 }
 
 export function subscribeDatabaseFromRTDB(

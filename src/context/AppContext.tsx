@@ -50,9 +50,13 @@ import {
   initAnalytics,
 } from '../firebase';
 import {
+  buildStaffAuthIndex,
+  ensureRTDBOnline,
   fetchDatabaseFromRTDB,
   pushDatabaseToRTDB,
   subscribeDatabaseFromRTDB,
+  syncStaffAuthIndexToRTDB,
+  updateDatabaseInRTDB,
 } from '../services/firebaseSync';
 
 export interface ToastItem {
@@ -178,8 +182,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
   const [session, setSession] = useState<AuthSession | null>(() => loadSession());
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const rtdbSeedAttemptedRef = useRef(false);
+  const lastSyncedStaffAuthRef = useRef<string | null>(null);
   const dbRef = useRef(db);
   dbRef.current = db;
 
@@ -192,9 +198,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void initAnalytics();
     const unsubAuth = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
+      setAuthReady(true);
     });
     return () => unsubAuth();
   }, []);
+
+  // Prevent showing stale localStorage data on another PC if Firebase Auth isn't signed in
+  useEffect(() => {
+    if (authReady && !firebaseUser && session) {
+      setSession(null);
+      saveSession(null);
+    }
+  }, [authReady, firebaseUser, session]);
 
   // Sync changes across browser tabs if Admin ERP and Mobile Banking are opened side-by-side
   useEffect(() => {
@@ -241,6 +256,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           dbRef.current = remoteDb;
           setDb(remoteDb);
           saveDatabase(remoteDb);
+          if (isAdminUser) {
+            const indexKey = JSON.stringify(buildStaffAuthIndex(remoteDb.staff));
+            if (indexKey !== lastSyncedStaffAuthRef.current) {
+              lastSyncedStaffAuthRef.current = indexKey;
+              syncStaffAuthIndexToRTDB(remoteDb.staff).catch(() => {
+                // Non-fatal if RTDB rules have not been updated for staffAuth yet
+              });
+            }
+          }
         } else if (isAdminUser && !rtdbSeedAttemptedRef.current) {
           rtdbSeedAttemptedRef.current = true;
           pushDatabaseToRTDB(dbRef.current).catch((err) => {
@@ -250,6 +274,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }`,
               'error'
             );
+          });
+          syncStaffAuthIndexToRTDB(dbRef.current.staff).catch(() => {
+            // Non-fatal if RTDB rules have not been updated for staffAuth yet
           });
         }
       },
@@ -261,17 +288,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     );
 
-    return () => unsubscribe();
+    const refreshFromServer = () => {
+      ensureRTDBOnline();
+      fetchDatabaseFromRTDB()
+        .then((remoteDb) => {
+          if (remoteDb) {
+            dbRef.current = remoteDb;
+            setDb(remoteDb);
+            saveDatabase(remoteDb);
+          }
+        })
+        .catch(() => {
+          // Listener error handler already surfaces persistent permission issues
+        });
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshFromServer();
+      }
+    };
+
+    window.addEventListener('focus', refreshFromServer);
+    window.addEventListener('online', refreshFromServer);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('focus', refreshFromServer);
+      window.removeEventListener('online', refreshFromServer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [firebaseUser, notify]);
 
   const commitDbAsync = useCallback(
     async (updater: (prev: AppDatabase) => AppDatabase): Promise<AppDatabase> => {
-      const next = updater(dbRef.current);
-      dbRef.current = next;
-      setDb(next);
-      saveDatabase(next);
-      await pushDatabaseToRTDB(next);
-      return next;
+      const committed = await updateDatabaseInRTDB(updater, dbRef.current);
+      dbRef.current = committed;
+      setDb(committed);
+      saveDatabase(committed);
+      return committed;
     },
     []
   );
@@ -350,6 +406,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         await pushDatabaseToRTDB(dbRef.current);
       }
+      const indexKey = JSON.stringify(buildStaffAuthIndex(dbRef.current.staff));
+      lastSyncedStaffAuthRef.current = indexKey;
+      syncStaffAuthIndexToRTDB(dbRef.current.staff).catch(() => {
+        // Non-fatal if RTDB rules have not been updated for staffAuth yet
+      });
     } catch (err) {
       notify(
         `Signed in, but Realtime DB sync failed: ${
@@ -385,6 +446,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       let currentDb = dbRef.current;
+      let rtdbReadError: string | null = null;
       try {
         const remoteDb = await fetchDatabaseFromRTDB();
         if (remoteDb) {
@@ -394,10 +456,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           saveDatabase(remoteDb);
         }
       } catch (err) {
+        rtdbReadError = err instanceof Error ? err.message : 'Permission denied';
         notify(
-          `Signed in, but could not load records from Realtime DB: ${
-            err instanceof Error ? err.message : 'check RTDB rules'
-          }`,
+          `Signed in, but could not load records from Realtime DB: ${rtdbReadError}`,
           'error'
         );
       }
@@ -409,8 +470,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await firebaseSignOut(auth);
         return {
           ok: false,
-          error:
-            'No staff profile found for this email. Ask the administrator to provision your staff account.',
+          error: rtdbReadError
+            ? `No Firebase Realtime DB access (${rtdbReadError}). Update your Realtime Database rules to allow staff accounts.`
+            : 'No staff profile found for this email. Ask the administrator to provision your staff account.',
         };
       }
       if (staffMember.status === StaffStatus.Inactive) {
@@ -448,6 +510,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     let currentDb = dbRef.current;
+    let rtdbReadError: string | null = null;
     try {
       const remoteDb = await fetchDatabaseFromRTDB();
       if (remoteDb) {
@@ -457,10 +520,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveDatabase(remoteDb);
       }
     } catch (err) {
+      rtdbReadError = err instanceof Error ? err.message : 'Permission denied';
       notify(
-        `Signed in, but could not load account data from Realtime DB: ${
-          err instanceof Error ? err.message : 'check RTDB rules'
-        }`,
+        `Signed in, but could not load account data from Realtime DB: ${rtdbReadError}`,
         'error'
       );
     }
@@ -472,8 +534,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await firebaseSignOut(auth);
       return {
         ok: false,
-        error:
-          'No member profile found for this email in the database. Ask the administrator to complete your registration.',
+        error: rtdbReadError
+          ? `No Firebase Realtime DB access (${rtdbReadError}). Update your Realtime Database rules.`
+          : 'No member profile found for this email in the database. Ask the administrator to complete your registration.',
       };
     }
     if (member.status === MemberStatus.Inactive) {
@@ -563,9 +626,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, error: 'Password must be at least 6 characters long.' };
       }
 
+      const currentUser = auth.currentUser;
+      const expectedAdminEmail = dbRef.current.admin.email.toLowerCase();
+      if (!currentUser) {
+        return {
+          ok: false,
+          error: 'Your Firebase Admin session expired. Please log out and sign back into Admin.',
+        };
+      }
+      if ((currentUser.email ?? '').toLowerCase() !== expectedAdminEmail) {
+        return {
+          ok: false,
+          error: `Signed into Firebase as ${currentUser.email ?? 'unknown'}, not Admin (${expectedAdminEmail}). Please log out and sign in as Admin.`,
+        };
+      }
+
       let authUid: string;
       try {
-        authUid = await createMemberAuthUser(normalizedEmail, initialPassword);
+        authUid = await createMemberAuthUser(normalizedEmail, initialPassword, true);
       } catch (err) {
         return { ok: false, error: formatFirebaseAuthError(err) };
       }
@@ -581,39 +659,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       try {
-        await commitDbAsync((prev) => ({
-          ...prev,
-          staff: [staffMember, ...prev.staff],
-          counters: { ...prev.counters, staff: nextCounter },
-        }));
+        const nextDb = await commitDbAsync((prev) => {
+          const emailExists = prev.staff.some(
+            (s) => (s.email ?? '').trim().toLowerCase() === normalizedEmail
+          );
+          if (emailExists) return prev;
+          const seq = nextStaffId(prev);
+          const mergedStaff: StaffMember = {
+            ...staffMember,
+            id: prev.staff.some((s) => s.id === staffMember.id) ? seq.id : staffMember.id,
+          };
+          return {
+            ...prev,
+            staff: [mergedStaff, ...prev.staff],
+            counters: {
+              ...prev.counters,
+              staff: Math.max(prev.counters.staff ?? 100, seq.nextCounter, nextCounter),
+            },
+          };
+        });
+        const indexKey = JSON.stringify(buildStaffAuthIndex(nextDb.staff));
+        lastSyncedStaffAuthRef.current = indexKey;
+        syncStaffAuthIndexToRTDB(nextDb.staff).catch(() => {
+          // Non-fatal if RTDB rules have not been updated for staffAuth yet
+        });
+        const savedStaff =
+          nextDb.staff.find((s) => (s.email ?? '').trim().toLowerCase() === normalizedEmail) ??
+          staffMember;
+        return { ok: true, staff: savedStaff };
       } catch (err) {
+        const signedInAs = auth.currentUser?.email ?? 'none';
         return {
           ok: false,
-          error: `Firebase Auth user was created, but saving staff record to Realtime DB failed: ${
+          error: `Firebase Auth user is ready, but saving staff record to Realtime DB failed (signed in as ${signedInAs}): ${
             err instanceof Error ? err.message : 'check RTDB rules'
-          }`,
+          }. Check that your Realtime Database rules are published in Firebase Console.`,
         };
       }
-
-      return { ok: true, staff: staffMember };
     },
     [commitDbAsync]
   );
 
   const updateStaff = useCallback(
     (staffId: string, updates: Partial<StaffMember>) => {
-      commitDb((prev) => ({
+      commitDbAsync((prev) => ({
         ...prev,
         staff: prev.staff.map((s) => (s.id === staffId ? { ...s, ...updates } : s)),
-      }));
-      notify('Staff account updated.');
+      }))
+        .then((nextDb) => {
+          const indexKey = JSON.stringify(buildStaffAuthIndex(nextDb.staff));
+          lastSyncedStaffAuthRef.current = indexKey;
+          syncStaffAuthIndexToRTDB(nextDb.staff).catch(() => {});
+          notify('Staff account updated.');
+        })
+        .catch((err) => {
+          notify(
+            `Could not update staff in Firebase Realtime DB: ${
+              err instanceof Error ? err.message : 'check database rules'
+            }`,
+            'error'
+          );
+        });
     },
-    [commitDb, notify]
+    [commitDbAsync, notify]
   );
 
   const toggleStaffStatus = useCallback(
     (staffId: string) => {
-      commitDb((prev) => ({
+      commitDbAsync((prev) => ({
         ...prev,
         staff: prev.staff.map((s) =>
           s.id === staffId
@@ -623,9 +736,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
             : s
         ),
-      }));
+      }))
+        .then((nextDb) => {
+          const indexKey = JSON.stringify(buildStaffAuthIndex(nextDb.staff));
+          lastSyncedStaffAuthRef.current = indexKey;
+          syncStaffAuthIndexToRTDB(nextDb.staff).catch(() => {});
+        })
+        .catch((err) => {
+          notify(
+            `Could not update staff status in Firebase Realtime DB: ${
+              err instanceof Error ? err.message : 'check database rules'
+            }`,
+            'error'
+          );
+        });
     },
-    [commitDb]
+    [commitDbAsync, notify]
   );
 
   // MEMBERS
@@ -646,10 +772,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, error: 'A member with this email is already registered.' };
       }
 
+      if (!auth.currentUser) {
+        return {
+          ok: false,
+          error: 'Your Firebase session expired. Please log out and sign back in.',
+        };
+      }
+
       // 1. Create the user in Firebase Authentication (secondary app keeps Admin/Staff signed in)
       let authUid: string;
       try {
-        authUid = await createMemberAuthUser(normalizedEmail, initialPassword);
+        authUid = await createMemberAuthUser(normalizedEmail, initialPassword, true);
       } catch (err) {
         return { ok: false, error: formatFirebaseAuthError(err) };
       }
@@ -667,31 +800,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       try {
-        await commitDbAsync((prev) => ({
-          ...prev,
-          members: [member, ...prev.members],
-          credentials: [
-            ...prev.credentials,
-            {
-              memberId: id,
-              email: normalizedEmail,
-              authUid,
-              firstLoginCompleted: false,
-              createdAt: new Date().toISOString(),
+        const nextDb = await commitDbAsync((prev) => {
+          const emailExists = prev.members.some(
+            (m) => (m.email ?? '').trim().toLowerCase() === normalizedEmail
+          );
+          if (emailExists) return prev;
+          const seq = nextMemberId(prev);
+          const mergedId = prev.members.some((m) => m.id === member.id) ? seq.id : member.id;
+          const mergedMember: Member = { ...member, id: mergedId };
+          return {
+            ...prev,
+            members: [mergedMember, ...prev.members],
+            credentials: [
+              ...prev.credentials,
+              {
+                memberId: mergedId,
+                email: normalizedEmail,
+                authUid,
+                firstLoginCompleted: false,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+            counters: {
+              ...prev.counters,
+              member: Math.max(prev.counters.member ?? 100, seq.nextCounter, nextCounter),
             },
-          ],
-          counters: { ...prev.counters, member: nextCounter },
-        }));
+          };
+        });
+        const savedMember =
+          nextDb.members.find((m) => (m.email ?? '').trim().toLowerCase() === normalizedEmail) ??
+          member;
+        return { ok: true, member: savedMember };
       } catch (err) {
+        const signedInAs = auth.currentUser?.email ?? 'none';
         return {
           ok: false,
-          error: `Firebase Auth user was created, but saving to Realtime Database failed: ${
+          error: `Firebase Auth user is ready, but saving to Realtime Database failed (signed in as ${signedInAs}): ${
             err instanceof Error ? err.message : 'check RTDB rules'
-          }`,
+          }. Check that your Realtime Database rules are published in Firebase Console.`,
         };
       }
-
-      return { ok: true, member };
     },
     [commitDbAsync, session]
   );
@@ -781,12 +929,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           remarks: 'Initial account opening deposit',
         };
       }
-      commitDb((prev) => ({
-        ...prev,
-        savingsAccounts: [account, ...prev.savingsAccounts],
-        transactions: transaction ? [transaction, ...prev.transactions] : prev.transactions,
-        counters: { ...prev.counters, savings: nextCounter, txn: txnCounter },
-      }));
+      commitDb((prev) => {
+        const sbSeq = prev.savingsAccounts.some((a) => a.accountNumber === account.accountNumber)
+          ? nextAccountNumber(prev, 'savings')
+          : { accountNumber: account.accountNumber, nextCounter };
+        const mergedAccount =
+          sbSeq.accountNumber === account.accountNumber
+            ? account
+            : { ...account, accountNumber: sbSeq.accountNumber };
+        const mergedTxn = transaction
+          ? prev.transactions.some((t) => t.referenceNo === transaction!.referenceNo)
+            ? (() => {
+                const tSeq = nextTxnRef(prev);
+                txnCounter = Math.max(txnCounter, tSeq.nextCounter);
+                return {
+                  ...transaction!,
+                  referenceNo: tSeq.ref,
+                  accountNumber: mergedAccount.accountNumber,
+                };
+              })()
+            : { ...transaction!, accountNumber: mergedAccount.accountNumber }
+          : undefined;
+        return {
+          ...prev,
+          savingsAccounts: [mergedAccount, ...prev.savingsAccounts],
+          transactions: mergedTxn ? [mergedTxn, ...prev.transactions] : prev.transactions,
+          counters: {
+            ...prev.counters,
+            savings: Math.max(prev.counters.savings ?? 100, sbSeq.nextCounter, nextCounter),
+            txn: Math.max(prev.counters.txn ?? 1000, txnCounter),
+          },
+        };
+      });
       return { account, transaction };
     },
     [db, commitDb, session, computeStaffCommission]
@@ -817,14 +991,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         commissionEarned: computeStaffCommission(amount),
         remarks: remarks || 'Cash deposit',
       };
-      commitDb((prev) => ({
-        ...prev,
-        savingsAccounts: prev.savingsAccounts.map((a) =>
-          a.id === accountId ? { ...a, balance: newBalance } : a
-        ),
-        transactions: [txn, ...prev.transactions],
-        counters: { ...prev.counters, txn: nextCounter },
-      }));
+      commitDb((prev) => {
+        const target = prev.savingsAccounts.find((a) => a.id === accountId);
+        const latestBalance = (target?.balance ?? acc.balance) + amount;
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter };
+        const mergedTxn = { ...txn, referenceNo: tSeq.ref, balanceAfter: latestBalance };
+        return {
+          ...prev,
+          savingsAccounts: prev.savingsAccounts.map((a) =>
+            a.id === accountId ? { ...a, balance: latestBalance } : a
+          ),
+          transactions: [mergedTxn, ...prev.transactions],
+          counters: {
+            ...prev.counters,
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
+          },
+        };
+      });
       return txn;
     },
     [db, commitDb, session, computeStaffCommission]
@@ -861,14 +1046,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         processedById: session?.userId ?? 'ADMIN',
         remarks: remarks || 'Branch withdrawal',
       };
-      commitDb((prev) => ({
-        ...prev,
-        savingsAccounts: prev.savingsAccounts.map((a) =>
-          a.id === accountId ? { ...a, balance: newBalance } : a
-        ),
-        transactions: [txn, ...prev.transactions],
-        counters: { ...prev.counters, txn: nextCounter },
-      }));
+      commitDb((prev) => {
+        const target = prev.savingsAccounts.find((a) => a.id === accountId);
+        const latestBalance = Math.max(0, (target?.balance ?? acc.balance) - amount);
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter };
+        const mergedTxn = { ...txn, referenceNo: tSeq.ref, balanceAfter: latestBalance };
+        return {
+          ...prev,
+          savingsAccounts: prev.savingsAccounts.map((a) =>
+            a.id === accountId ? { ...a, balance: latestBalance } : a
+          ),
+          transactions: [mergedTxn, ...prev.transactions],
+          counters: {
+            ...prev.counters,
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
+          },
+        };
+      });
       return { ok: true, txn };
     },
     [db, commitDb, session]
@@ -916,11 +1112,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openedByName: session?.name ?? 'Admin',
         createdAt: new Date().toISOString(),
       };
-      commitDb((prev) => ({
-        ...prev,
-        mdAccounts: [md, ...prev.mdAccounts],
-        counters: { ...prev.counters, md: nextCounter },
-      }));
+      commitDb((prev) => {
+        const mdSeq = prev.mdAccounts.some((a) => a.accountNumber === md.accountNumber)
+          ? nextAccountNumber(prev, 'md')
+          : { accountNumber: md.accountNumber, nextCounter };
+        const mergedMd =
+          mdSeq.accountNumber === md.accountNumber
+            ? md
+            : { ...md, accountNumber: mdSeq.accountNumber };
+        return {
+          ...prev,
+          mdAccounts: [mergedMd, ...prev.mdAccounts],
+          counters: {
+            ...prev.counters,
+            md: Math.max(prev.counters.md ?? 100, mdSeq.nextCounter, nextCounter),
+          },
+        };
+      });
       return md;
     },
     [db, commitDb, session]
@@ -951,21 +1159,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         commissionEarned: computeStaffCommission(amount),
         remarks: remarks || `${md.frequency} MD collection`,
       };
-      commitDb((prev) => ({
-        ...prev,
-        mdAccounts: prev.mdAccounts.map((a) =>
-          a.id === mdId
-            ? {
-                ...a,
-                totalCollected: newTotal,
-                installmentsPaid: a.installmentsPaid + 1,
-                lastCollectionDate: todayISO(),
-              }
-            : a
-        ),
-        transactions: [txn, ...prev.transactions],
-        counters: { ...prev.counters, txn: nextCounter },
-      }));
+      commitDb((prev) => {
+        const target = prev.mdAccounts.find((a) => a.id === mdId);
+        const latestTotal = (target?.totalCollected ?? md.totalCollected) + amount;
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter };
+        return {
+          ...prev,
+          mdAccounts: prev.mdAccounts.map((a) =>
+            a.id === mdId
+              ? {
+                  ...a,
+                  totalCollected: latestTotal,
+                  installmentsPaid: a.installmentsPaid + 1,
+                  lastCollectionDate: todayISO(),
+                }
+              : a
+          ),
+          transactions: [
+            { ...txn, referenceNo: tSeq.ref, balanceAfter: latestTotal },
+            ...prev.transactions,
+          ],
+          counters: {
+            ...prev.counters,
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
+          },
+        };
+      });
       return txn;
     },
     [db, commitDb, session, computeStaffCommission]
@@ -1039,12 +1260,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         commissionEarned: computeStaffCommission(input.principalAmount),
         remarks: `${input.schemeName} · ${input.interestRate}% p.a. (illustrative)`,
       };
-      commitDb((prev) => ({
-        ...prev,
-        fdAccounts: [fd, ...prev.fdAccounts],
-        transactions: [txn, ...prev.transactions],
-        counters: { ...prev.counters, fd: nextCounter, txn: nextTxnCounter },
-      }));
+      commitDb((prev) => {
+        const fdSeq = prev.fdAccounts.some((a) => a.accountNumber === fd.accountNumber)
+          ? nextAccountNumber(prev, 'fd')
+          : { accountNumber: fd.accountNumber, nextCounter };
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter: nextTxnCounter };
+        const mergedFd = { ...fd, accountNumber: fdSeq.accountNumber };
+        const mergedTxn = { ...txn, accountNumber: fdSeq.accountNumber, referenceNo: tSeq.ref };
+        return {
+          ...prev,
+          fdAccounts: [mergedFd, ...prev.fdAccounts],
+          transactions: [mergedTxn, ...prev.transactions],
+          counters: {
+            ...prev.counters,
+            fd: Math.max(prev.counters.fd ?? 100, fdSeq.nextCounter, nextCounter),
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextTxnCounter),
+          },
+        };
+      });
       return { fd, txn };
     },
     [db, commitDb, session, computeStaffCommission]
@@ -1187,12 +1422,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openedByName: session?.name ?? 'Admin',
         createdAt: new Date().toISOString(),
       };
-      commitDb((prev) => ({
-        ...prev,
-        rdAccounts: [rd, ...prev.rdAccounts],
-        transactions: [txn, ...prev.transactions],
-        counters: { ...prev.counters, rd: nextCounter, txn: nextTxnCounter },
-      }));
+      commitDb((prev) => {
+        const rdSeq = prev.rdAccounts.some((a) => a.accountNumber === rd.accountNumber)
+          ? nextAccountNumber(prev, 'rd')
+          : { accountNumber: rd.accountNumber, nextCounter };
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter: nextTxnCounter };
+        const mergedRd = { ...rd, accountNumber: rdSeq.accountNumber };
+        const mergedTxn = { ...txn, accountNumber: rdSeq.accountNumber, referenceNo: tSeq.ref };
+        return {
+          ...prev,
+          rdAccounts: [mergedRd, ...prev.rdAccounts],
+          transactions: [mergedTxn, ...prev.transactions],
+          counters: {
+            ...prev.counters,
+            rd: Math.max(prev.counters.rd ?? 100, rdSeq.nextCounter, nextCounter),
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextTxnCounter),
+          },
+        };
+      });
       return { rd, txn };
     },
     [db, commitDb, session, computeStaffCommission]
@@ -1230,31 +1479,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? `Instalment #${installmentNumber} (incl. ₹${penalty} late penalty)`
             : `Instalment #${installmentNumber} received`,
       };
-      commitDb((prev) => ({
-        ...prev,
-        rdAccounts: prev.rdAccounts.map((r) =>
-          r.id === rdId
-            ? {
-                ...r,
-                totalDeposited: newDeposited,
-                penaltyPaid: r.penaltyPaid + penalty,
-                installments: r.installments.map((it) =>
-                  it.number === installmentNumber
-                    ? {
-                        ...it,
-                        status: 'Paid',
-                        paidDate: todayISO(),
-                        penalty,
-                        transactionId: ref,
-                      }
-                    : it
-                ),
-              }
-            : r
-        ),
-        transactions: [txn, ...prev.transactions],
-        counters: { ...prev.counters, txn: nextCounter },
-      }));
+      commitDb((prev) => {
+        const target = prev.rdAccounts.find((r) => r.id === rdId);
+        const latestDeposited = (target?.totalDeposited ?? rd.totalDeposited) + totalAmt;
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter };
+        return {
+          ...prev,
+          rdAccounts: prev.rdAccounts.map((r) =>
+            r.id === rdId
+              ? {
+                  ...r,
+                  totalDeposited: latestDeposited,
+                  penaltyPaid: r.penaltyPaid + penalty,
+                  installments: r.installments.map((it) =>
+                    it.number === installmentNumber
+                      ? {
+                          ...it,
+                          status: 'Paid',
+                          paidDate: todayISO(),
+                          penalty,
+                          transactionId: tSeq.ref,
+                        }
+                      : it
+                  ),
+                }
+              : r
+          ),
+          transactions: [
+            { ...txn, referenceNo: tSeq.ref, balanceAfter: latestDeposited },
+            ...prev.transactions,
+          ],
+          counters: {
+            ...prev.counters,
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
+          },
+        };
+      });
       return txn;
     },
     [db, commitDb, session, computeStaffCommission]
