@@ -1,14 +1,22 @@
 import React, { useRef, useState } from 'react';
-import { Download, Upload, RotateCcw, Save, ShieldAlert } from 'lucide-react';
+import { Download, Upload, RotateCcw, Save, ShieldAlert, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { ConfirmDialog } from '../common/Modal';
+import { ConfirmDialog, PasswordConfirmDialog } from '../common/Modal';
 
 export const SettingsPage: React.FC = () => {
-  const { db, updateSettings, exportBackupJSON, restoreBackupJSON, resetDemoData, notify } =
-    useApp();
+  const {
+    db,
+    updateSettings,
+    clearAllTransactions,
+    exportBackupJSON,
+    restoreBackupJSON,
+    resetDemoData,
+    notify,
+  } = useApp();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmClearTxns, setConfirmClearTxns] = useState(false);
 
   const [form, setForm] = useState({
     societyName: db.settings.societyName,
@@ -318,6 +326,14 @@ export const SettingsPage: React.FC = () => {
           </button>
           <button
             type="button"
+            onClick={() => setConfirmClearTxns(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#991B1B] bg-white border border-[#DC2626]/40 hover:bg-[#FEF2F2] rounded"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Clear All Transactions
+          </button>
+          <button
+            type="button"
             onClick={() => setConfirmReset(true)}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#991B1B] bg-white border border-[#DC2626]/40 hover:bg-[#FEF2F2] rounded"
           >
@@ -326,6 +342,15 @@ export const SettingsPage: React.FC = () => {
           </button>
         </div>
       </section>
+
+      <PasswordConfirmDialog
+        open={confirmClearTxns}
+        onClose={() => setConfirmClearTxns(false)}
+        onConfirm={(password) => clearAllTransactions(password)}
+        title="Clear All Transactions?"
+        description="This will permanently delete all transaction history and reset the transaction counter to 0 in Firebase Realtime DB and local storage while keeping members, staff, and accounts. Enter your Admin password to confirm."
+        confirmLabel="Clear Transactions"
+      />
 
       <ConfirmDialog
         open={confirmReset}

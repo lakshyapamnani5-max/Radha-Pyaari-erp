@@ -193,6 +193,7 @@ interface AppContextValue {
 
   // Settings & Data Management
   updateSettings: (updates: Partial<AppSettings>) => void;
+  clearAllTransactions: (adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
   exportBackupJSON: () => string;
   restoreBackupJSON: (raw: string) => { ok: boolean; error?: string };
   resetDemoData: () => void;
@@ -2099,6 +2100,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitDb, notify]
   );
 
+  const clearAllTransactions = useCallback(
+    async (adminPassword: string) => {
+      const check = await verifyAdminPassword(adminPassword);
+      if (!check.ok) return check;
+      try {
+        await commitDbAsync((prev) => ({
+          ...prev,
+          transactions: [],
+          counters: {
+            ...prev.counters,
+            txn: 0,
+          },
+        }));
+        notify('All transactions have been cleared.', 'info');
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Could not clear transactions in Firebase Realtime DB.',
+        };
+      }
+    },
+    [verifyAdminPassword, commitDbAsync, notify]
+  );
+
   const exportBackupJSON = useCallback(() => {
     return JSON.stringify(db, null, 2);
   }, [db]);
@@ -2168,6 +2197,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markRDInstallmentMissed,
         reverseTransaction,
         updateSettings,
+        clearAllTransactions,
         exportBackupJSON,
         restoreBackupJSON,
         resetDemoData,
