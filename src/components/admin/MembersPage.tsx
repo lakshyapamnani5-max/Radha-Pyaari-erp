@@ -10,9 +10,11 @@ import {
   FileText,
   Upload,
   X,
+  Trash2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { KycStatus, Member, MemberStatus, MembershipType } from '../../types';
+import { KycStatus, Member, MemberCategory, MemberStatus, MembershipType, StaffStatus, UserRole } from '../../types';
+import { useScopedDb } from '../../hooks/useScopedDb';
 import {
   formatAddress,
   formatDate,
@@ -22,7 +24,7 @@ import {
 } from '../../services/format';
 import { MemberAvatar, StatusText } from '../common/StatusText';
 import { Pagination } from '../common/Pagination';
-import { ConfirmDialog, Modal } from '../common/Modal';
+import { ConfirmDialog, Modal, PasswordConfirmDialog } from '../common/Modal';
 import { EmptyState } from '../common/EmptyState';
 import {
   getMemberKycDocsFromFirestore,
@@ -42,7 +44,8 @@ export const MembersPage: React.FC<MembersPageProps> = ({
   onAddMember,
   onOpenSavingsForMember,
 }) => {
-  const { db, updateMember, toggleMemberStatus, notify } = useApp();
+  const { db: fullDb, session, updateMember, toggleMemberStatus, deleteMember, notify } = useApp();
+  const db = useScopedDb();
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -70,6 +73,7 @@ export const MembersPage: React.FC<MembersPageProps> = ({
   const [editDocErrors, setEditDocErrors] = useState<Record<string, string>>({});
   const [savingEdit, setSavingEdit] = useState(false);
   const [confirmToggle, setConfirmToggle] = useState<Member | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Member | null>(null);
 
   useEffect(() => {
     if (!viewMember) {
@@ -198,7 +202,9 @@ export const MembersPage: React.FC<MembersPageProps> = ({
       panNumber: m.panNumber ?? '',
       kycStatus: m.kycStatus,
       membershipType: m.membershipType,
+      memberCategory: m.memberCategory ?? MemberCategory.General,
       status: m.status,
+      assignedStaffId: m.assignedStaffId ?? '',
     });
   };
 
@@ -320,12 +326,18 @@ export const MembersPage: React.FC<MembersPageProps> = ({
         ...(uploadedNames.photo ? { photoFileName: uploadedNames.photo } : {}),
       };
 
+      const selectedStaff = editForm.assignedStaffId
+        ? fullDb.staff.find((s) => s.id === editForm.assignedStaffId)
+        : undefined;
+
       updateMember(editMember.id, {
         ...editForm,
         email: normalizedEmail,
         aadhaarNumber: cleanAadhaar,
         panNumber: cleanPan,
         kycDocs: nextKycDocs,
+        assignedStaffId: editForm.assignedStaffId || undefined,
+        assignedStaffName: selectedStaff?.fullName ?? undefined,
       });
 
       if (failedDocs.length > 0) {
@@ -551,6 +563,16 @@ export const MembersPage: React.FC<MembersPageProps> = ({
                         >
                           <Power className="w-3.5 h-3.5" />
                         </button>
+                        {session?.role === UserRole.Admin && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(m)}
+                            title="Delete member"
+                            className="p-1.5 text-[#991B1B] hover:bg-[#FEF2F2] rounded"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -853,6 +875,45 @@ export const MembersPage: React.FC<MembersPageProps> = ({
                 <option value={MembershipType.Joint}>Joint</option>
               </select>
             </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Member Category</label>
+              <select
+                value={editForm.memberCategory ?? MemberCategory.General}
+                onChange={(e) =>
+                  setEditForm((p) => ({
+                    ...p,
+                    memberCategory: e.target.value as MemberCategory,
+                  }))
+                }
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] bg-white"
+              >
+                <option value={MemberCategory.General}>General</option>
+                <option value={MemberCategory.SeniorCitizen}>Senior Citizen</option>
+              </select>
+            </div>
+            {session?.role === UserRole.Admin && (
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-[#172E47] mb-1">
+                  Assigned Staff / Agent
+                </label>
+                <select
+                  value={editForm.assignedStaffId ?? ''}
+                  onChange={(e) =>
+                    setEditForm((p) => ({ ...p, assignedStaffId: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] bg-white"
+                >
+                  <option value="">Unassigned / Admin Direct</option>
+                  {fullDb.staff
+                    .filter((s) => s.status === StaffStatus.Active)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.fullName} ({s.id})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
           </div>
 
           {/* KYC Documents Upload (Firestore) */}
@@ -992,6 +1053,17 @@ export const MembersPage: React.FC<MembersPageProps> = ({
         }
         confirmLabel={confirmToggle?.status === MemberStatus.Active ? 'Deactivate' : 'Reactivate'}
         destructive={confirmToggle?.status === MemberStatus.Active}
+      />
+      <PasswordConfirmDialog
+        open={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={async (password) => {
+          if (!confirmDelete) return { ok: false, error: 'No member selected.' };
+          return deleteMember(confirmDelete.id, password);
+        }}
+        title="Delete Member?"
+        description={`This will permanently delete ${confirmDelete?.fullName ?? ''} (${confirmDelete?.id ?? ''}), their login credentials, and all linked deposit accounts (SB, MD, FD, RD). Enter your Admin password to confirm.`}
+        confirmLabel="Delete Member"
       />
     </div>
   );

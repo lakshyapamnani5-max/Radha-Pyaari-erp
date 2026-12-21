@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Coins, Printer, History, Search } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useScopedDb } from '../../hooks/useScopedDb';
 import { AccountStatus, DepositFrequency, MDAccount } from '../../types';
 import {
   exportToCSV,
@@ -21,7 +22,8 @@ interface MiniDepositsPageProps {
 }
 
 export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onModeChange }) => {
-  const { db, openMDAccount, recordMDCollection, updateMDStatus, notify } = useApp();
+  const { openMDAccount, recordMDCollection, updateMDStatus, notify } = useApp();
+  const db = useScopedDb();
 
   const [query, setQuery] = useState('');
   const [memberId, setMemberId] = useState(db.members[0]?.id ?? '');

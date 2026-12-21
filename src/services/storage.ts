@@ -107,6 +107,7 @@ export function createDefaultSettings(): AppSettings {
     contactPhone: '',
     contactEmail: 'admin@radhapyaari.com',
     savingsInterestRate: 4.5,
+    seniorCitizenSavingsInterestRate: 5.0,
     mdInterestRate: 6.25,
     rdInterestRate: 7.25,
     rdPenaltyPerMissedMonth: 50,
@@ -171,6 +172,10 @@ export function loadDatabase(): AppDatabase {
     return {
       ...parsed,
       staff: Array.isArray(parsed.staff) ? parsed.staff : [],
+      settings: {
+        ...createDefaultSettings(),
+        ...parsed.settings,
+      },
       counters: {
         ...createEmptyDatabase().counters,
         ...(parsed.counters ?? {}),

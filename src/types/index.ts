@@ -14,6 +14,11 @@ export enum MembershipType {
   Joint = 'Joint',
 }
 
+export enum MemberCategory {
+  General = 'General',
+  SeniorCitizen = 'Senior Citizen',
+}
+
 export enum MemberStatus {
   Active = 'Active',
   Inactive = 'Inactive',
@@ -143,11 +148,26 @@ export interface Member {
 
   // Membership Details
   membershipType: MembershipType;
+  memberCategory?: MemberCategory;
   joiningDate: string;
   status: MemberStatus;
+  assignedStaffId?: string;
+  assignedStaffName?: string;
   registeredById?: string;
   registeredByName?: string;
   createdAt: string;
+}
+
+export interface SavingsInterestCreditRecord {
+  id: string;
+  periodKey: string; // e.g. 'FY-2026-27' or 'CY-2026'
+  periodLabel: string; // e.g. 'FY 2026–27 (Apr 2026 – Mar 2027)'
+  totalMonthlyClosingBalances: number;
+  annualInterestRate: number;
+  interestAmount: number;
+  approvedAt: string;
+  approvedBy: string;
+  transactionRef: string;
 }
 
 export interface SavingsAccount {
@@ -159,6 +179,8 @@ export interface SavingsAccount {
   status: AccountStatus;
   remarks?: string;
   interestRate: number; // Illustrative demo rate
+  monthlyClosingBalances?: Record<string, number>; // Keyed by 'YYYY-MM'
+  interestCredits?: SavingsInterestCreditRecord[];
   openedById?: string;
   openedByName?: string;
   createdAt: string;
@@ -270,6 +292,7 @@ export interface AppSettings {
   contactPhone: string;
   contactEmail: string;
   savingsInterestRate: number;
+  seniorCitizenSavingsInterestRate?: number;
   mdInterestRate: number;
   rdInterestRate: number;
   rdPenaltyPerMissedMonth: number;

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -132,3 +132,97 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     <p className="text-sm text-[#3F4E5F] leading-relaxed">{description}</p>
   </Modal>
 );
+
+interface PasswordConfirmDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+}
+
+export const PasswordConfirmDialog: React.FC<PasswordConfirmDialogProps> = ({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  description,
+  confirmLabel = 'Delete',
+}) => {
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setPassword('');
+      setError('');
+      setSubmitting(false);
+    }
+  }, [open]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting) return;
+    if (!password) {
+      setError('Enter Admin password to confirm.');
+      return;
+    }
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await onConfirm(password);
+      if (!res.ok) {
+        setError(res.error || 'Incorrect password.');
+        return;
+      }
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title={title} size="sm">
+      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        <p className="text-sm text-[#3F4E5F] leading-relaxed">{description}</p>
+        <div>
+          <label className="block font-medium text-[#172E47] mb-1">
+            Admin Password *
+          </label>
+          <input
+            type="password"
+            autoFocus
+            required
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (error) setError('');
+            }}
+            placeholder="Enter Admin password"
+            className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] focus:outline-none focus:border-[#172E47]"
+          />
+          {error && <p className="text-[11px] text-[#DC2626] mt-1">{error}</p>}
+        </div>
+        <div className="flex justify-end gap-2 pt-2 border-t border-[#EFECE4]">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="px-4 py-2 text-xs font-medium text-[#172E47] bg-white border border-[#DED8C9] rounded hover:bg-[#F8F6EF] disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="px-4 py-2 text-xs font-medium text-white bg-[#991B1B] hover:bg-[#7F1D1D] rounded disabled:opacity-50"
+          >
+            {submitting ? 'Verifying…' : confirmLabel}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+};

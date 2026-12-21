@@ -19,8 +19,9 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { useApp } from '../../context/AppContext';
+import { useScopedDb } from '../../hooks/useScopedDb';
 import { formatDate, formatINR, formatINRCompact, todayISO } from '../../services/format';
-import { AccountStatus, MemberStatus, TransactionStatus } from '../../types';
+import { AccountStatus, MemberStatus, TransactionStatus, UserRole } from '../../types';
 import { AdminSection } from './AdminLayout';
 import { MemberAvatar, StatusText } from '../common/StatusText';
 
@@ -30,7 +31,9 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) => {
-  const { db } = useApp();
+  const { session } = useApp();
+  const db = useScopedDb();
+  const isStaffMode = session?.role === UserRole.Staff;
   const today = todayISO();
 
   const metrics = useMemo(() => {
@@ -179,10 +182,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-serif-heading text-xl font-semibold text-[#172E47]">
-            Society Snapshot
+            {isStaffMode ? 'Agent Portfolio Snapshot' : 'Society Snapshot'}
           </h2>
           <p className="text-xs text-[#5C6B7C] mt-0.5">
-            Live figures computed directly from local society records
+            {isStaffMode
+              ? 'Live figures for members assigned to your agent account'
+              : 'Live figures computed directly from local society records'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

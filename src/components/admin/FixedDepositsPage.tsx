@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Printer, RefreshCw, XCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useScopedDb } from '../../hooks/useScopedDb';
 import { AccountStatus, FDAccount, InterestPayoutType } from '../../types';
 import { formatDate, formatINR, todayISO } from '../../services/format';
 import { calculateFDInterestEarned, calculateFDMaturity } from '../../services/storage';
@@ -9,7 +10,8 @@ import { Modal } from '../common/Modal';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 
 export const FixedDepositsPage: React.FC = () => {
-  const { db, openFDAccount, renewFD, closeFDPremature, notify } = useApp();
+  const { openFDAccount, renewFD, closeFDPremature, notify } = useApp();
+  const db = useScopedDb();
 
   const [openModal, setOpenModal] = useState(false);
   const [memberId, setMemberId] = useState(db.members[0]?.id ?? '');

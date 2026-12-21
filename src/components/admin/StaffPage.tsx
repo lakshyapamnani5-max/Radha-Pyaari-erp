@@ -9,18 +9,20 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Briefcase,
+  Users,
+  Trash2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { StaffMember, StaffStatus } from '../../types';
 import { computeStaffMetrics } from '../../services/staffStats';
 import { formatDate, formatDateTime, formatINR, todayISO } from '../../services/format';
 import { MemberAvatar, StatusText } from '../common/StatusText';
-import { ConfirmDialog, Modal } from '../common/Modal';
+import { ConfirmDialog, Modal, PasswordConfirmDialog } from '../common/Modal';
 import { EmptyState } from '../common/EmptyState';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 
 export const StaffPage: React.FC = () => {
-  const { db, registerStaff, updateStaff, toggleStaffStatus, notify } = useApp();
+  const { db, registerStaff, updateStaff, toggleStaffStatus, deleteStaff, assignMembersToStaff, notify } = useApp();
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -56,7 +58,32 @@ export const StaffPage: React.FC = () => {
     accountOpeningBonus: '50',
   });
   const [confirmToggle, setConfirmToggle] = useState<StaffMember | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<StaffMember | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
+  const [assignStaff, setAssignStaff] = useState<StaffMember | null>(null);
+  const [assignSearch, setAssignSearch] = useState('');
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+
+  const openAssignModal = (s: StaffMember) => {
+    setAssignStaff(s);
+    setAssignSearch('');
+    setSelectedMemberIds(
+      db.members.filter((m) => m.assignedStaffId === s.id).map((m) => m.id)
+    );
+  };
+
+  const toggleMemberSelection = (memberId: string) => {
+    setSelectedMemberIds((prev) =>
+      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]
+    );
+  };
+
+  const handleSaveAssignments = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignStaff) return;
+    assignMembersToStaff(assignStaff.id, selectedMemberIds);
+    setAssignStaff(null);
+  };
 
   const staffRows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -333,7 +360,10 @@ export const StaffPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-2.5 whitespace-nowrap">
                       <p className="font-semibold text-[#172E47] tabular-nums">
-                        {metrics.totalAccountsOpened} accounts
+                        {metrics.totalAccountsOpened} accounts ·{' '}
+                        <span className="text-[#8C6D2E]">
+                          {db.members.filter((m) => m.assignedStaffId === s.id).length} members
+                        </span>
                       </p>
                       <p className="text-[10.5px] text-[#5C6B7C] tabular-nums">
                         SB {metrics.sbOpened} · MD {metrics.mdOpened} · RD {metrics.rdOpened} · FD{' '}
@@ -355,6 +385,14 @@ export const StaffPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openAssignModal(s)}
+                          title="Assign members"
+                          className="p-1.5 text-[#8C6D2E] hover:text-[#172E47] hover:bg-[#F8F6EF] rounded"
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -383,6 +421,14 @@ export const StaffPage: React.FC = () => {
                           }`}
                         >
                           <Power className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(s)}
+                          title="Delete staff"
+                          className="p-1.5 text-[#991B1B] hover:bg-[#FEF2F2] rounded"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </td>
@@ -909,6 +955,113 @@ export const StaffPage: React.FC = () => {
         }
         confirmLabel={confirmToggle?.status === StaffStatus.Active ? 'Deactivate' : 'Reactivate'}
         destructive={confirmToggle?.status === StaffStatus.Active}
+      />
+
+      {/* Assign Members Modal */}
+      <Modal
+        open={!!assignStaff}
+        onClose={() => setAssignStaff(null)}
+        title={`Assign Members · ${assignStaff?.fullName ?? ''}`}
+        subtitle={`Agent ${assignStaff?.id ?? ''} will only see and manage members assigned here`}
+        size="md"
+      >
+        {assignStaff && (
+          <form onSubmit={handleSaveAssignments} className="space-y-4 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-[#5C6B7C] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={assignSearch}
+                  onChange={(e) => setAssignSearch(e.target.value)}
+                  placeholder="Search member name, ID, or mobile…"
+                  className="w-full pl-8 pr-3 py-2 bg-[#F8F6EF]/50 border border-[#D8D1C0] rounded text-[#172E47]"
+                />
+              </div>
+              <span className="text-[11px] font-medium text-[#8C6D2E] whitespace-nowrap">
+                {selectedMemberIds.length} selected
+              </span>
+            </div>
+
+            <div className="max-h-72 overflow-y-auto border border-[#E2DAC6] rounded divide-y divide-[#EFECE4]">
+              {db.members.length === 0 ? (
+                <p className="p-4 text-center text-[#5C6B7C]">No registered members yet.</p>
+              ) : (
+                db.members
+                  .filter((m) => {
+                    const q = assignSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      m.fullName.toLowerCase().includes(q) ||
+                      m.id.toLowerCase().includes(q) ||
+                      m.mobile.includes(q)
+                    );
+                  })
+                  .map((m) => {
+                    const checked = selectedMemberIds.includes(m.id);
+                    const otherStaff =
+                      m.assignedStaffId && m.assignedStaffId !== assignStaff.id
+                        ? m.assignedStaffName || m.assignedStaffId
+                        : null;
+                    return (
+                      <label
+                        key={m.id}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-[#F8F6EF]/60 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleMemberSelection(m.id)}
+                            className="rounded border-[#D8D1C0] text-[#172E47]"
+                          />
+                          <div className="min-w-0">
+                            <p className="font-medium text-[#172E47] truncate">{m.fullName}</p>
+                            <p className="text-[11px] font-mono text-[#5C6B7C]">
+                              {m.id} · {m.mobile}
+                            </p>
+                          </div>
+                        </div>
+                        {otherStaff && (
+                          <span className="text-[10.5px] px-2 py-0.5 rounded bg-[#EFE7D3] text-[#8C6D2E] shrink-0">
+                            Currently: {otherStaff}
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#EFECE4]">
+              <button
+                type="button"
+                onClick={() => setAssignStaff(null)}
+                className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-[#172E47] hover:bg-[#1E3A5A] text-white font-medium rounded"
+              >
+                Save Assigned Members
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <PasswordConfirmDialog
+        open={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={async (password) => {
+          if (!confirmDelete) return { ok: false, error: 'No staff selected.' };
+          return deleteStaff(confirmDelete.id, password);
+        }}
+        title="Delete Staff Account?"
+        description={`This will permanently delete ${confirmDelete?.fullName ?? ''} (${confirmDelete?.id ?? ''}) and unassign their members. Enter your Admin password to confirm.`}
+        confirmLabel="Delete Staff"
       />
 
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />

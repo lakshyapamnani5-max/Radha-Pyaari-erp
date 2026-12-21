@@ -62,14 +62,17 @@ const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string }> 
 interface AdminLayoutProps {
   activeSection: AdminSection;
   onNavigate: (section: AdminSection) => void;
+  mode?: 'admin' | 'staff';
   children: React.ReactNode;
 }
 
 export const AdminLayout: React.FC<AdminLayoutProps> = ({
   activeSection,
   onNavigate,
+  mode = 'admin',
   children,
 }) => {
+  const isStaffMode = mode === 'staff';
   const { session, logout, notify } = useApp();
   const navigate = useNavigate();
 
@@ -121,7 +124,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <p className="font-serif-heading text-[15px] font-semibold text-white leading-tight truncate">
               Radha Pyaari
             </p>
-            <p className="text-[11px] text-[#B99A55] truncate">Credit Society ERP</p>
+            <p className="text-[11px] text-[#B99A55] truncate">
+              {isStaffMode ? 'Agent Portal' : 'Credit Society ERP'}
+            </p>
           </div>
         </div>
         <button
@@ -277,14 +282,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           <span className="truncate">Transactions</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => handleSelect('staff')}
-          className={navItemClass(activeSection === 'staff')}
-        >
-          <Briefcase className="w-4 h-4 shrink-0" />
-          <span className="truncate">Staff & Agents</span>
-        </button>
+        {!isStaffMode && (
+          <button
+            type="button"
+            onClick={() => handleSelect('staff')}
+            className={navItemClass(activeSection === 'staff')}
+          >
+            <Briefcase className="w-4 h-4 shrink-0" />
+            <span className="truncate">Staff & Agents</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -304,14 +311,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           <span className="truncate">Reports</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => handleSelect('settings')}
-          className={navItemClass(activeSection === 'settings')}
-        >
-          <Settings className="w-4 h-4 shrink-0" />
-          <span className="truncate">Settings</span>
-        </button>
+        {!isStaffMode && (
+          <button
+            type="button"
+            onClick={() => handleSelect('settings')}
+            className={navItemClass(activeSection === 'settings')}
+          >
+            <Settings className="w-4 h-4 shrink-0" />
+            <span className="truncate">Settings</span>
+          </button>
+        )}
       </nav>
 
       {/* Footer Logout */}
@@ -391,12 +400,21 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <div className="flex items-center gap-2.5">
               <div className="hidden sm:block text-right">
                 <p className="text-xs font-semibold text-[#172E47] leading-tight">
-                  {session?.name ?? 'Administrator'}
+                  {session?.name ?? (isStaffMode ? 'Field Agent' : 'Administrator')}
                 </p>
-                <p className="text-[11px] text-[#5C6B7C] leading-tight">Admin ERP</p>
+                <p className="text-[11px] text-[#5C6B7C] leading-tight">
+                  {isStaffMode ? `Agent (${session?.userId ?? 'STAFF'})` : 'Admin ERP'}
+                </p>
               </div>
               <div className="w-8 h-8 rounded-md bg-[#172E47] text-[#B99A55] font-serif-heading font-semibold text-xs flex items-center justify-center shrink-0">
-                AD
+                {isStaffMode
+                  ? (session?.name ?? 'AG')
+                      .split(' ')
+                      .map((p) => p[0])
+                      .join('')
+                      .slice(0, 2)
+                      .toUpperCase()
+                  : 'AD'}
               </div>
             </div>
           </div>

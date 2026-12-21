@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Download, Printer } from 'lucide-react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
 import { useApp } from '../../context/AppContext';
+import { useScopedDb } from '../../hooks/useScopedDb';
 import { AccountStatus, MemberStatus, TransactionStatus } from '../../types';
 import { exportToCSV, formatDate, formatINR } from '../../services/format';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
@@ -9,7 +10,7 @@ import { PrintModal, PrintPayload } from '../common/PrintModal';
 const CHART_COLORS = ['#172E47', '#B99A55', '#2D594A', '#6E3B3B'];
 
 export const ReportsPage: React.FC = () => {
-  const { db } = useApp();
+  const db = useScopedDb();
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
 
   const totalSB = db.savingsAccounts

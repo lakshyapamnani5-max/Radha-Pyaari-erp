@@ -17,6 +17,9 @@ export const SettingsPage: React.FC = () => {
     contactEmail: db.settings.contactEmail,
     registrationNo: db.settings.registrationNo,
     savingsInterestRate: String(db.settings.savingsInterestRate),
+    seniorCitizenSavingsInterestRate: String(
+      db.settings.seniorCitizenSavingsInterestRate ?? db.settings.savingsInterestRate
+    ),
     mdInterestRate: String(db.settings.mdInterestRate),
     rdInterestRate: String(db.settings.rdInterestRate),
     rdPenaltyPerMissedMonth: String(db.settings.rdPenaltyPerMissedMonth),
@@ -33,6 +36,7 @@ export const SettingsPage: React.FC = () => {
       contactEmail: form.contactEmail.trim(),
       registrationNo: form.registrationNo.trim(),
       savingsInterestRate: Number(form.savingsInterestRate) || 0,
+      seniorCitizenSavingsInterestRate: Number(form.seniorCitizenSavingsInterestRate) || 0,
       mdInterestRate: Number(form.mdInterestRate) || 0,
       rdInterestRate: Number(form.rdInterestRate) || 0,
       rdPenaltyPerMissedMonth: Number(form.rdPenaltyPerMissedMonth) || 0,
@@ -140,7 +144,7 @@ export const SettingsPage: React.FC = () => {
           <h3 className="font-serif-heading text-base font-semibold text-[#172E47] pb-2 border-b border-[#EFECE4]">
             Illustrative Rates & RD Penalty Configuration
           </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
             <div>
               <label className="block font-medium text-[#172E47] mb-1">Savings (% p.a.)</label>
               <input
@@ -148,6 +152,20 @@ export const SettingsPage: React.FC = () => {
                 step="0.05"
                 value={form.savingsInterestRate}
                 onChange={(e) => setForm((p) => ({ ...p, savingsInterestRate: e.target.value }))}
+                className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Senior Citizen (% p.a.)
+              </label>
+              <input
+                type="number"
+                step="0.05"
+                value={form.seniorCitizenSavingsInterestRate}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, seniorCitizenSavingsInterestRate: e.target.value }))
+                }
                 className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
               />
             </div>

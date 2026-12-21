@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Printer, CalendarCheck, AlertTriangle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useScopedDb } from '../../hooks/useScopedDb';
 import { RDAccount } from '../../types';
 import { formatDate, formatINR, todayISO } from '../../services/format';
 import { calculateRDMaturity } from '../../services/storage';
@@ -9,7 +10,8 @@ import { Modal } from '../common/Modal';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 
 export const RecurringDepositsPage: React.FC = () => {
-  const { db, openRDAccount, collectRDInstallment, markRDInstallmentMissed, notify } = useApp();
+  const { openRDAccount, collectRDInstallment, markRDInstallmentMissed, notify } = useApp();
+  const db = useScopedDb();
 
   const [openModal, setOpenModal] = useState(false);
   const [memberId, setMemberId] = useState(db.members[0]?.id ?? '');

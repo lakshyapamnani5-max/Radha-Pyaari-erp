@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Upload, FileText, Wallet, ArrowLeft, ShieldAlert } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { KycStatus, Member, MemberStatus, MembershipType } from '../../types';
+import { KycStatus, Member, MemberCategory, MemberStatus, MembershipType, StaffStatus, UserRole } from '../../types';
 import { nextMemberId } from '../../services/storage';
 import { todayISO } from '../../services/format';
 import { KycDocKey, saveKycDocToFirestore } from '../../services/firebaseSync';
@@ -24,7 +24,7 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
   onComplete,
   onOpenSavings,
 }) => {
-  const { db, registerMember, notify } = useApp();
+  const { db, session, registerMember, notify } = useApp();
   const previewMemberId = nextMemberId(db).id;
 
   const [createdMember, setCreatedMember] = useState<Member | null>(null);
@@ -72,8 +72,10 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
     nomineeAddress: '',
     // E. Membership
     membershipType: MembershipType.Individual,
+    memberCategory: MemberCategory.General,
     joiningDate: todayISO(),
     status: MemberStatus.Active,
+    assignedStaffId: session?.role === UserRole.Staff ? session.userId : '',
     // F. Login
     password: '',
     confirmPassword: '',
@@ -190,8 +192,13 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
               `${form.houseNo}, ${form.street}, ${form.city}, ${form.state} - ${form.pinCode}`,
           },
           membershipType: form.membershipType,
+          memberCategory: form.memberCategory,
           joiningDate: form.joiningDate,
           status: form.status,
+          assignedStaffId: form.assignedStaffId || undefined,
+          assignedStaffName: form.assignedStaffId
+            ? db.staff.find((s) => s.id === form.assignedStaffId)?.fullName
+            : undefined,
         },
         form.password
       );
@@ -752,6 +759,19 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
               </select>
             </div>
             <div>
+              <label className="block font-medium text-[#172E47] mb-1">Member Category</label>
+              <select
+                value={form.memberCategory}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, memberCategory: e.target.value as MemberCategory }))
+                }
+                className={inputCls()}
+              >
+                <option value={MemberCategory.General}>General</option>
+                <option value={MemberCategory.SeniorCitizen}>Senior Citizen</option>
+              </select>
+            </div>
+            <div>
               <label className="block font-medium text-[#172E47] mb-1">Joining Date</label>
               <input
                 type="date"
@@ -770,6 +790,37 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
                 <option value={MemberStatus.Active}>Active</option>
                 <option value={MemberStatus.Inactive}>Inactive</option>
               </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-medium text-[#172E47] mb-1">
+                Assign to Staff / Agent
+              </label>
+              <select
+                value={form.assignedStaffId}
+                disabled={session?.role === UserRole.Staff}
+                onChange={(e) => setForm((p) => ({ ...p, assignedStaffId: e.target.value }))}
+                className={`${inputCls()} disabled:bg-[#F8F6EF] disabled:text-[#5C6B7C]`}
+              >
+                {session?.role === UserRole.Staff ? (
+                  <option value={session.userId}>
+                    {session.name} ({session.userId})
+                  </option>
+                ) : (
+                  <>
+                    <option value="">Unassigned / Admin Direct</option>
+                    {db.staff
+                      .filter((s) => s.status === StaffStatus.Active)
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.fullName} ({s.id}){s.assignedArea ? ` · ${s.assignedArea}` : ''}
+                        </option>
+                      ))}
+                  </>
+                )}
+              </select>
+              <p className="text-[11px] text-[#5C6B7C] mt-1">
+                Assigned staff agents can view and manage only the members assigned to them.
+              </p>
             </div>
           </div>
         </section>

@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useScopedDb } from '../../hooks/useScopedDb';
 import { TransactionRecord, TransactionStatus, TransactionType } from '../../types';
 import {
   exportToCSV,
@@ -21,7 +22,8 @@ import { PrintModal, PrintPayload } from '../common/PrintModal';
 import { EmptyState } from '../common/EmptyState';
 
 export const TransactionsPage: React.FC = () => {
-  const { db, reverseTransaction, notify } = useApp();
+  const { reverseTransaction, notify } = useApp();
+  const db = useScopedDb();
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('ALL');

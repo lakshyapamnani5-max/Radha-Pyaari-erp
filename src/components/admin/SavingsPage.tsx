@@ -10,8 +10,11 @@ import {
   Unlock,
   XCircle,
   CheckCircle2,
+  Calculator,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useScopedDb } from '../../hooks/useScopedDb';
+import { SavingsRegisterModal } from '../common/SavingsRegisterModal';
 import { AccountStatus, SavingsAccount } from '../../types';
 import {
   exportToCSV,
@@ -41,13 +44,13 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
   onModeChange,
 }) => {
   const {
-    db,
     openSavingsAccount,
     savingsDeposit,
     savingsWithdraw,
     updateSavingsStatus,
     notify,
   } = useApp();
+  const db = useScopedDb();
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -80,6 +83,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
   const [txnAmount, setTxnAmount] = useState('');
   const [txnRemarks, setTxnRemarks] = useState('');
   const [passbookAcc, setPassbookAcc] = useState<SavingsAccount | null>(null);
+  const [registerAcc, setRegisterAcc] = useState<SavingsAccount | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
 
   const selectedMember = db.members.find((m) => m.id === selectedMemberId);
@@ -453,7 +457,12 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
           )}
         </Modal>
 
-        <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
+        <SavingsRegisterModal
+        account={registerAcc}
+        onClose={() => setRegisterAcc(null)}
+      />
+
+      <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
       </div>
     );
   }
@@ -572,6 +581,15 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
                           >
                             <ArrowUpRight className="w-3 h-3" />
                             Withdraw
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRegisterAcc(acc)}
+                            title="Monthly Register & Interest"
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#8C6D2E] hover:bg-[#F8F6EF] rounded"
+                          >
+                            <Calculator className="w-3 h-3" />
+                            Register
                           </button>
                           <button
                             type="button"
@@ -761,6 +779,11 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
           </div>
         )}
       </Modal>
+
+      <SavingsRegisterModal
+        account={registerAcc}
+        onClose={() => setRegisterAcc(null)}
+      />
 
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
     </div>

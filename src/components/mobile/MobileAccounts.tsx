@@ -9,7 +9,9 @@ import {
   ArrowDown,
   ArrowUp,
   Download,
+  Calculator,
 } from 'lucide-react';
+import { SavingsRegisterModal } from '../common/SavingsRegisterModal';
 import { Member, SavingsAccount, TransactionRecord } from '../../types';
 import { exportToCSV, formatDate, formatDateTime, formatINR } from '../../services/format';
 import { useApp } from '../../context/AppContext';
@@ -39,6 +41,7 @@ export const MobileAccounts: React.FC<MobileAccountsProps> = ({
   const [showAll, setShowAll] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [registerOpen, setRegisterOpen] = useState(false);
 
   const selected = savings.find((a) => a.id === activeId) ?? savings[0];
 
@@ -334,6 +337,17 @@ export const MobileAccounts: React.FC<MobileAccountsProps> = ({
           <button
             type="button"
             onClick={() => {
+              setMoreOpen(false);
+              setRegisterOpen(true);
+            }}
+            className="w-full flex items-center gap-2.5 px-4 py-3 bg-[#FAF6ED] border border-[#E5DCC7] rounded-xl font-medium text-[#112C48]"
+          >
+            <Calculator className="w-4 h-4 text-[#B58E3C]" />
+            Monthly Register & Interest
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               exportToCSV(
                 `${selected.accountNumber}_statement.csv`,
                 ['Date', 'Ref', 'Type', 'Direction', 'Amount', 'Balance'],
@@ -390,6 +404,11 @@ export const MobileAccounts: React.FC<MobileAccountsProps> = ({
           )}
         </div>
       </Modal>
+
+      <SavingsRegisterModal
+        account={registerOpen ? selected : null}
+        onClose={() => setRegisterOpen(false)}
+      />
     </div>
   );
 };

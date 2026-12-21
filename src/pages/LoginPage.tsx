@@ -520,22 +520,6 @@ export const LoginPage: React.FC = () => {
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
-
-            <div className="mt-6 pt-5 border-t border-[#ECE7D8] flex items-center justify-between text-xs text-[#172E47] bg-[#F8F6EF] border border-[#E2DAC6] rounded px-3 py-2">
-              <span className="font-mono text-[11px] truncate">
-                admin@radhapyaari.com · admin123
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail('admin@radhapyaari.com');
-                  setAdminPassword('admin123');
-                }}
-                className="text-[#8C6D2E] font-medium shrink-0 ml-2"
-              >
-                Fill
-              </button>
-            </div>
           </div>
         </div>
       </div>

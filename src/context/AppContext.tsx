@@ -9,9 +9,11 @@ import {
   InterestPayoutType,
   MDAccount,
   Member,
+  MemberCategory,
   MemberStatus,
   RDAccount,
   SavingsAccount,
+  SavingsInterestCreditRecord,
   StaffMember,
   StaffStatus,
   TransactionRecord,
@@ -35,12 +37,15 @@ import {
   saveSession,
 } from '../services/storage';
 import { addMonthsISO, todayISO } from '../services/format';
+import { computeMonthlyClosingMap } from '../services/savingsInterest';
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
   updatePassword,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
   User,
 } from 'firebase/auth';
 import {
@@ -104,6 +109,8 @@ interface AppContextValue {
   ) => Promise<RegisterStaffResult>;
   updateStaff: (staffId: string, updates: Partial<StaffMember>) => void;
   toggleStaffStatus: (staffId: string) => void;
+  deleteStaff: (staffId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
+  assignMembersToStaff: (staffId: string, memberIds: string[]) => void;
   getStaffById: (id: string) => StaffMember | undefined;
 
   // Members
@@ -113,6 +120,7 @@ interface AppContextValue {
   ) => Promise<RegisterMemberResult>;
   updateMember: (memberId: string, updates: Partial<Member>) => void;
   toggleMemberStatus: (memberId: string) => void;
+  deleteMember: (memberId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
 
   // Savings
   openSavingsAccount: (input: {
@@ -125,6 +133,15 @@ interface AppContextValue {
   savingsDeposit: (accountId: string, amount: number, remarks?: string) => TransactionRecord | null;
   savingsWithdraw: (accountId: string, amount: number, remarks?: string) => { ok: boolean; error?: string; txn?: TransactionRecord };
   updateSavingsStatus: (accountId: string, status: AccountStatus, remarks?: string) => void;
+  saveSavingsMonthlyClosings: (accountId: string) => void;
+  approveSavingsInterestCredit: (input: {
+    accountId: string;
+    periodKey: string;
+    periodLabel: string;
+    totalMonthlyClosingBalances: number;
+    annualInterestRate: number;
+    interestAmount: number;
+  }) => { ok: boolean; error?: string; txn?: TransactionRecord };
 
   // MD
   openMDAccount: (input: {
@@ -754,6 +771,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitDbAsync, notify]
   );
 
+  const verifyAdminPassword = useCallback(
+    async (password: string): Promise<{ ok: boolean; error?: string }> => {
+      if (session?.role !== UserRole.Admin) {
+        return { ok: false, error: 'Only Admin can perform this action.' };
+      }
+      if (!password) {
+        return { ok: false, error: 'Enter Admin password.' };
+      }
+      const currentUser = auth.currentUser;
+      const adminEmail = dbRef.current.admin.email;
+      if (
+        currentUser &&
+        (currentUser.email ?? '').toLowerCase() === adminEmail.toLowerCase()
+      ) {
+        try {
+          const cred = EmailAuthProvider.credential(adminEmail, password);
+          await reauthenticateWithCredential(currentUser, cred);
+          return { ok: true };
+        } catch (err) {
+          const code =
+            err && typeof err === 'object' && 'code' in err
+              ? String((err as { code: unknown }).code)
+              : '';
+          if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+            return { ok: false, error: 'Incorrect Admin password.' };
+          }
+          return { ok: false, error: formatFirebaseAuthError(err) };
+        }
+      }
+      if (password === dbRef.current.admin.password) {
+        return { ok: true };
+      }
+      return { ok: false, error: 'Incorrect Admin password.' };
+    },
+    [session]
+  );
+
+  const deleteStaff = useCallback(
+    async (staffId: string, adminPassword: string) => {
+      const check = await verifyAdminPassword(adminPassword);
+      if (!check.ok) return check;
+      try {
+        const nextDb = await commitDbAsync((prev) => ({
+          ...prev,
+          staff: prev.staff.filter((s) => s.id !== staffId),
+          members: prev.members.map((m) =>
+            m.assignedStaffId === staffId
+              ? { ...m, assignedStaffId: undefined, assignedStaffName: undefined }
+              : m
+          ),
+        }));
+        const indexKey = JSON.stringify(buildStaffAuthIndex(nextDb.staff));
+        lastSyncedStaffAuthRef.current = indexKey;
+        syncStaffAuthIndexToRTDB(nextDb.staff).catch(() => {});
+        notify('Staff account deleted.', 'info');
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Could not delete staff from Firebase Realtime DB.',
+        };
+      }
+    },
+    [verifyAdminPassword, commitDbAsync, notify]
+  );
+
   // MEMBERS
   const registerMember = useCallback(
     async (
@@ -789,11 +875,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // 2. Save member record & credentials metadata to Realtime Database
       const { id, nextCounter } = nextMemberId(dbRef.current);
+      const staffMember =
+        data.assignedStaffId
+          ? dbRef.current.staff.find((s) => s.id === data.assignedStaffId)
+          : session?.role === UserRole.Staff
+          ? dbRef.current.staff.find((s) => s.id === session.userId)
+          : undefined;
+
       const member: Member = {
         ...data,
         email: normalizedEmail,
         id,
         avatarColor: pickAvatarColor(dbRef.current.members.length),
+        assignedStaffId:
+          data.assignedStaffId || (session?.role === UserRole.Staff ? session.userId : undefined),
+        assignedStaffName:
+          staffMember?.fullName ||
+          data.assignedStaffName ||
+          (session?.role === UserRole.Staff ? session.name : undefined),
         registeredById: session?.userId ?? 'ADMIN',
         registeredByName: session?.name ?? 'Admin',
         createdAt: new Date().toISOString(),
@@ -881,6 +980,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitDb]
   );
 
+  const deleteMember = useCallback(
+    async (memberId: string, adminPassword: string) => {
+      const check = await verifyAdminPassword(adminPassword);
+      if (!check.ok) return check;
+      try {
+        await commitDbAsync((prev) => ({
+          ...prev,
+          members: prev.members.filter((m) => m.id !== memberId),
+          credentials: prev.credentials.filter((c) => c.memberId !== memberId),
+          savingsAccounts: prev.savingsAccounts.filter((a) => a.memberId !== memberId),
+          mdAccounts: prev.mdAccounts.filter((a) => a.memberId !== memberId),
+          fdAccounts: prev.fdAccounts.filter((a) => a.memberId !== memberId),
+          rdAccounts: prev.rdAccounts.filter((a) => a.memberId !== memberId),
+        }));
+        notify('Member and linked deposit accounts deleted.', 'info');
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Could not delete member from Firebase Realtime DB.',
+        };
+      }
+    },
+    [verifyAdminPassword, commitDbAsync, notify]
+  );
+
   // SAVINGS
   const openSavingsAccount = useCallback(
     (input: {
@@ -900,7 +1028,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         balance: Math.max(0, input.initialDeposit),
         status: input.status,
         remarks: input.remarks,
-        interestRate: db.settings.savingsInterestRate,
+        interestRate:
+          member?.memberCategory === MemberCategory.SeniorCitizen
+            ? db.settings.seniorCitizenSavingsInterestRate ?? db.settings.savingsInterestRate
+            : db.settings.savingsInterestRate,
         openedById: session?.userId ?? 'ADMIN',
         openedByName: session?.name ?? 'Admin',
         createdAt: new Date().toISOString(),
@@ -950,10 +1081,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               })()
             : { ...transaction!, accountNumber: mergedAccount.accountNumber }
           : undefined;
+        const nextTxns = mergedTxn ? [mergedTxn, ...prev.transactions] : prev.transactions;
+        const closingMap = computeMonthlyClosingMap(mergedAccount, nextTxns);
+        const accountWithClosings: SavingsAccount = {
+          ...mergedAccount,
+          monthlyClosingBalances: closingMap,
+        };
         return {
           ...prev,
-          savingsAccounts: [mergedAccount, ...prev.savingsAccounts],
-          transactions: mergedTxn ? [mergedTxn, ...prev.transactions] : prev.transactions,
+          savingsAccounts: [accountWithClosings, ...prev.savingsAccounts],
+          transactions: nextTxns,
           counters: {
             ...prev.counters,
             savings: Math.max(prev.counters.savings ?? 100, sbSeq.nextCounter, nextCounter),
@@ -998,12 +1135,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? nextTxnRef(prev)
           : { ref: txn.referenceNo, nextCounter };
         const mergedTxn = { ...txn, referenceNo: tSeq.ref, balanceAfter: latestBalance };
+        const nextTxns = [mergedTxn, ...prev.transactions];
         return {
           ...prev,
-          savingsAccounts: prev.savingsAccounts.map((a) =>
-            a.id === accountId ? { ...a, balance: latestBalance } : a
-          ),
-          transactions: [mergedTxn, ...prev.transactions],
+          savingsAccounts: prev.savingsAccounts.map((a) => {
+            if (a.id !== accountId) return a;
+            const updatedAcc = { ...a, balance: latestBalance };
+            return {
+              ...updatedAcc,
+              monthlyClosingBalances: computeMonthlyClosingMap(updatedAcc, nextTxns),
+            };
+          }),
+          transactions: nextTxns,
           counters: {
             ...prev.counters,
             txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
@@ -1053,12 +1196,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? nextTxnRef(prev)
           : { ref: txn.referenceNo, nextCounter };
         const mergedTxn = { ...txn, referenceNo: tSeq.ref, balanceAfter: latestBalance };
+        const nextTxns = [mergedTxn, ...prev.transactions];
         return {
           ...prev,
-          savingsAccounts: prev.savingsAccounts.map((a) =>
-            a.id === accountId ? { ...a, balance: latestBalance } : a
-          ),
-          transactions: [mergedTxn, ...prev.transactions],
+          savingsAccounts: prev.savingsAccounts.map((a) => {
+            if (a.id !== accountId) return a;
+            const updatedAcc = { ...a, balance: latestBalance };
+            return {
+              ...updatedAcc,
+              monthlyClosingBalances: computeMonthlyClosingMap(updatedAcc, nextTxns),
+            };
+          }),
+          transactions: nextTxns,
           counters: {
             ...prev.counters,
             txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
@@ -1081,6 +1230,147 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notify(`Savings account status updated to ${status}.`);
     },
     [commitDb, notify]
+  );
+
+  const assignMembersToStaff = useCallback(
+    (staffId: string, memberIds: string[]) => {
+      const staffRec = dbRef.current.staff.find((s) => s.id === staffId);
+      if (!staffRec) return;
+      const selectedSet = new Set(memberIds);
+      commitDb((prev) => ({
+        ...prev,
+        members: prev.members.map((m) => {
+          if (selectedSet.has(m.id)) {
+            return {
+              ...m,
+              assignedStaffId: staffRec.id,
+              assignedStaffName: staffRec.fullName,
+            };
+          }
+          if (m.assignedStaffId === staffId) {
+            return {
+              ...m,
+              assignedStaffId: undefined,
+              assignedStaffName: undefined,
+            };
+          }
+          return m;
+        }),
+      }));
+      notify(`Updated assigned members for ${staffRec.fullName}.`);
+    },
+    [commitDb, notify]
+  );
+
+  const saveSavingsMonthlyClosings = useCallback(
+    (accountId: string) => {
+      commitDb((prev) => ({
+        ...prev,
+        savingsAccounts: prev.savingsAccounts.map((a) =>
+          a.id === accountId
+            ? { ...a, monthlyClosingBalances: computeMonthlyClosingMap(a, prev.transactions) }
+            : a
+        ),
+      }));
+      notify('Monthly closing balances saved.');
+    },
+    [commitDb, notify]
+  );
+
+  const approveSavingsInterestCredit = useCallback(
+    (input: {
+      accountId: string;
+      periodKey: string;
+      periodLabel: string;
+      totalMonthlyClosingBalances: number;
+      annualInterestRate: number;
+      interestAmount: number;
+    }) => {
+      if (session?.role !== UserRole.Admin) {
+        return { ok: false, error: 'Only Admin can approve and credit savings interest.' };
+      }
+      const acc = dbRef.current.savingsAccounts.find((a) => a.id === input.accountId);
+      if (!acc) return { ok: false, error: 'Savings account not found.' };
+      if (acc.status === AccountStatus.Closed) {
+        return { ok: false, error: 'Cannot credit interest to a closed account.' };
+      }
+      if ((acc.interestCredits ?? []).some((c) => c.periodKey === input.periodKey)) {
+        return { ok: false, error: `Interest for ${input.periodLabel} has already been credited.` };
+      }
+      const amt = Math.round(input.interestAmount * 100) / 100;
+      if (!Number.isFinite(amt) || amt <= 0) {
+        return { ok: false, error: 'Calculated interest must be greater than zero.' };
+      }
+
+      const member = dbRef.current.members.find((m) => m.id === acc.memberId);
+      const { ref, nextCounter } = nextTxnRef(dbRef.current);
+      const newBalance = Math.round((acc.balance + amt) * 100) / 100;
+      const nowIso = new Date().toISOString();
+
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: acc.memberId,
+        memberName: member?.fullName ?? acc.memberId,
+        accountNumber: acc.accountNumber,
+        accountType: 'SB',
+        type: TransactionType.InterestCredit,
+        direction: 'credit',
+        amount: amt,
+        balanceAfter: newBalance,
+        dateTime: nowIso,
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
+        remarks: `Savings Interest Credit · ${input.periodLabel} @ ${input.annualInterestRate}% p.a.`,
+      };
+
+      const creditRecord: SavingsInterestCreditRecord = {
+        id: `int-${Date.now()}`,
+        periodKey: input.periodKey,
+        periodLabel: input.periodLabel,
+        totalMonthlyClosingBalances: input.totalMonthlyClosingBalances,
+        annualInterestRate: input.annualInterestRate,
+        interestAmount: amt,
+        approvedAt: nowIso,
+        approvedBy: session?.name ?? 'Admin',
+        transactionRef: ref,
+      };
+
+      commitDb((prev) => {
+        const target = prev.savingsAccounts.find((a) => a.id === input.accountId);
+        const latestBalance = Math.round(((target?.balance ?? acc.balance) + amt) * 100) / 100;
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter };
+        const mergedTxn = { ...txn, referenceNo: tSeq.ref, balanceAfter: latestBalance };
+        const nextTxns = [mergedTxn, ...prev.transactions];
+        const mergedCredit = { ...creditRecord, transactionRef: tSeq.ref };
+        return {
+          ...prev,
+          savingsAccounts: prev.savingsAccounts.map((a) => {
+            if (a.id !== input.accountId) return a;
+            const updatedAcc: SavingsAccount = {
+              ...a,
+              balance: latestBalance,
+              interestCredits: [mergedCredit, ...(a.interestCredits ?? [])],
+            };
+            return {
+              ...updatedAcc,
+              monthlyClosingBalances: computeMonthlyClosingMap(updatedAcc, nextTxns),
+            };
+          }),
+          transactions: nextTxns,
+          counters: {
+            ...prev.counters,
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
+          },
+        };
+      });
+
+      return { ok: true, txn };
+    },
+    [commitDb, session]
   );
 
   // MINI DEPOSITS (MD)
@@ -1605,18 +1895,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         reversedTransactionId: orig.referenceNo,
       };
 
-      commitDb((prev) => ({
-        ...prev,
-        savingsAccounts: updatedSavings,
-        mdAccounts: updatedMD,
-        transactions: [
+      commitDb((prev) => {
+        const nextTxns = [
           reversal,
           ...prev.transactions.map((t) =>
             t.id === orig.id ? { ...t, status: TransactionStatus.Reversed } : t
           ),
-        ],
-        counters: { ...prev.counters, txn: nextCounter },
-      }));
+        ];
+        const nextSavings = updatedSavings.map((a) =>
+          orig.accountType === 'SB' && a.accountNumber === orig.accountNumber
+            ? { ...a, monthlyClosingBalances: computeMonthlyClosingMap(a, nextTxns) }
+            : a
+        );
+        return {
+          ...prev,
+          savingsAccounts: nextSavings,
+          mdAccounts: updatedMD,
+          transactions: nextTxns,
+          counters: { ...prev.counters, txn: nextCounter },
+        };
+      });
       return { ok: true, reversal };
     },
     [db, commitDb, session]
@@ -1677,14 +1975,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         registerStaff,
         updateStaff,
         toggleStaffStatus,
+        deleteStaff,
+        assignMembersToStaff,
         getStaffById,
         registerMember,
         updateMember,
         toggleMemberStatus,
+        deleteMember,
         openSavingsAccount,
         savingsDeposit,
         savingsWithdraw,
         updateSavingsStatus,
+        saveSavingsMonthlyClosings,
+        approveSavingsInterestCredit,
         openMDAccount,
         recordMDCollection,
         updateMDStatus,
