@@ -303,6 +303,26 @@ export const MobileBankingApp: React.FC = () => {
                   <LogOut className="w-4 h-4" />
                   Logout
                 </button>
+                <p className="text-center text-[10.5px] text-[#5C6B7C] pt-1">
+                  App by{' '}
+                  <a
+                    href="https://dronatech.in"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-[#112C48] hover:text-[#9C7A32]"
+                  >
+                    dronatech.in
+                  </a>{' '}
+                  · IG:{' '}
+                  <a
+                    href="https://instagram.com/_.drona._"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-[#112C48] hover:text-[#9C7A32]"
+                  >
+                    _.drona._
+                  </a>
+                </p>
               </div>
             </div>
           </div>

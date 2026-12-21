@@ -114,6 +114,29 @@ export const MobileProfile: React.FC<MobileProfileProps> = ({ member, onBack }) 
         <LogOut className="w-4 h-4" />
         Logout
       </button>
+
+      <div className="pt-2 pb-1 text-center text-[11px] text-[#5C6B7C]">
+        <p>
+          App by{' '}
+          <a
+            href="https://dronatech.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-[#112C48] hover:text-[#9C7A32]"
+          >
+            dronatech.in
+          </a>{' '}
+          · Instagram:{' '}
+          <a
+            href="https://instagram.com/_.drona._"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-[#112C48] hover:text-[#9C7A32]"
+          >
+            _.drona._
+          </a>
+        </p>
+      </div>
     </div>
   );
 };
