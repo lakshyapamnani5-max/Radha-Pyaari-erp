@@ -36,6 +36,7 @@ export const StaffPage: React.FC = () => {
     email: '',
     password: '',
     confirmPassword: '',
+    staffRole: 'Agent' as 'Staff' | 'Agent',
     assignedArea: '',
     commissionRate: '2',
     accountOpeningBonus: '50',
@@ -53,6 +54,7 @@ export const StaffPage: React.FC = () => {
   const [editForm, setEditForm] = useState({
     fullName: '',
     mobile: '',
+    staffRole: 'Agent' as 'Staff' | 'Agent',
     assignedArea: '',
     commissionRate: '2',
     accountOpeningBonus: '50',
@@ -155,6 +157,7 @@ export const StaffPage: React.FC = () => {
           fullName: addForm.fullName.trim(),
           mobile: addForm.mobile.trim(),
           email: addForm.email.trim().toLowerCase(),
+          staffRole: addForm.staffRole,
           assignedArea: addForm.assignedArea.trim() || undefined,
           commissionRate: Math.max(0, Number(addForm.commissionRate) || 0),
           accountOpeningBonus: Math.max(0, Number(addForm.accountOpeningBonus) || 0),
@@ -176,6 +179,7 @@ export const StaffPage: React.FC = () => {
         email: '',
         password: '',
         confirmPassword: '',
+        staffRole: 'Agent',
         assignedArea: '',
         commissionRate: '2',
         accountOpeningBonus: '50',
@@ -192,6 +196,7 @@ export const StaffPage: React.FC = () => {
     setEditForm({
       fullName: s.fullName,
       mobile: s.mobile,
+      staffRole: s.staffRole ?? 'Agent',
       assignedArea: s.assignedArea ?? '',
       commissionRate: String(s.commissionRate ?? 0),
       accountOpeningBonus: String(s.accountOpeningBonus ?? 0),
@@ -208,6 +213,7 @@ export const StaffPage: React.FC = () => {
     updateStaff(editStaff.id, {
       fullName: editForm.fullName.trim(),
       mobile: editForm.mobile.trim(),
+      staffRole: editForm.staffRole,
       assignedArea: editForm.assignedArea.trim() || undefined,
       commissionRate: Math.max(0, Number(editForm.commissionRate) || 0),
       accountOpeningBonus: Math.max(0, Number(editForm.accountOpeningBonus) || 0),
@@ -349,7 +355,7 @@ export const StaffPage: React.FC = () => {
                         <div>
                           <p className="font-medium text-[#172E47]">{s.fullName}</p>
                           <p className="text-[11px] text-[#5C6B7C]">
-                            {s.assignedArea || 'All Areas'}
+                            {s.staffRole || 'Agent'} · {s.assignedArea || 'All Areas'}
                           </p>
                         </div>
                       </div>
@@ -484,6 +490,19 @@ export const StaffPage: React.FC = () => {
                 placeholder="staff@radhapyaari.com"
                 className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
               />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Account Type *</label>
+              <select
+                value={addForm.staffRole}
+                onChange={(e) =>
+                  setAddForm((p) => ({ ...p, staffRole: e.target.value as 'Staff' | 'Agent' }))
+                }
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] bg-white"
+              >
+                <option value="Staff">Staff</option>
+                <option value="Agent">Agent</option>
+              </select>
             </div>
             <div>
               <label className="block font-medium text-[#172E47] mb-1">Assigned Area</label>

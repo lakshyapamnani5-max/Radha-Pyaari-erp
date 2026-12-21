@@ -81,6 +81,7 @@ export interface StaffMember {
   mobile: string;
   email: string;
   authUid?: string;
+  staffRole?: 'Staff' | 'Agent';
   commissionRate: number; // % commission on collections
   accountOpeningBonus: number; // Flat INR bonus per account opened
   assignedArea?: string;
