@@ -153,9 +153,12 @@ export const MobileAccounts: React.FC<MobileAccountsProps> = ({
             <p className="text-[30px] font-bold tracking-tight tabular-nums leading-tight mt-3">
               {formatINR(selected.balance, true)}
             </p>
-            {(selected.lienAmount ?? 0) > 0 && (
+            {(selected.lienRemaining ?? selected.lienAmount ?? 0) > 0 && (
               <p className="text-[11px] text-[#F5D791] mt-1 font-mono">
-                Lien: {formatINR(selected.lienAmount ?? 0)} ({selected.lienInterestRate ?? 18}%/mo) · Avail: {formatINR(Math.max(0, selected.balance - (selected.lienAmount ?? 0)))}
+                Lien: {formatINR(selected.lienRemaining ?? selected.lienAmount ?? 0)} left
+                {(selected.lienPaidAmount ?? 0) > 0 ? ` (of ${formatINR(selected.lienAmount ?? 0)})` : ''}{' '}
+                ({selected.lienInterestRate ?? 18}%/mo) · Avail:{' '}
+                {formatINR(Math.max(0, selected.balance - (selected.lienRemaining ?? selected.lienAmount ?? 0)))}
               </p>
             )}
           </div>
@@ -321,15 +324,27 @@ export const MobileAccounts: React.FC<MobileAccountsProps> = ({
           {(selected.lienAmount ?? 0) > 0 && (
             <>
               <div className="flex justify-between py-1.5 border-b border-[#EFECE4]">
-                <span className="text-[#5C6B7C]">Lien Amount</span>
-                <span className="font-mono font-semibold text-[#991B1B]">
+                <span className="text-[#5C6B7C]">Lien Taken</span>
+                <span className="font-mono font-semibold text-[#112C48]">
                   {formatINR(selected.lienAmount ?? 0, true)} ({selected.lienInterestRate ?? 18}%/mo)
+                </span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#EFECE4]">
+                <span className="text-[#5C6B7C]">Lien Paid / Interest Paid</span>
+                <span className="font-mono font-semibold text-[#166534]">
+                  {formatINR(selected.lienPaidAmount ?? 0, true)} / {formatINR(selected.lienInterestPaid ?? 0, true)}
+                </span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#EFECE4]">
+                <span className="text-[#5C6B7C]">Remaining Lien</span>
+                <span className="font-mono font-semibold text-[#991B1B]">
+                  {formatINR(selected.lienRemaining ?? selected.lienAmount ?? 0, true)}
                 </span>
               </div>
               <div className="flex justify-between py-1.5 border-b border-[#EFECE4]">
                 <span className="text-[#5C6B7C]">Available Balance</span>
                 <span className="font-mono font-semibold text-[#166534]">
-                  {formatINR(Math.max(0, selected.balance - (selected.lienAmount ?? 0)), true)}
+                  {formatINR(Math.max(0, selected.balance - (selected.lienRemaining ?? selected.lienAmount ?? 0)), true)}
                 </span>
               </div>
             </>

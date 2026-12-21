@@ -77,6 +77,26 @@ export const TransactionsPage: React.FC = () => {
         { label: 'Member Name', value: t.memberName, emphasis: true },
         { label: 'Account Number', value: t.accountNumber, mono: true },
         { label: 'Account Category', value: t.accountType },
+        ...(t.lienPrincipalPaid !== undefined
+          ? [
+              {
+                label: 'Lien Principal Paid',
+                value: formatINR(t.lienPrincipalPaid, true),
+                mono: true,
+              },
+              {
+                label: 'Lien Interest Paid',
+                value: formatINR(t.lienInterestPaid ?? 0, true),
+                mono: true,
+              },
+              {
+                label: 'Remaining Lien',
+                value: formatINR(t.lienRemainingAfter ?? 0, true),
+                mono: true,
+                emphasis: true,
+              },
+            ]
+          : []),
         { label: 'Balance After', value: t.balanceAfter !== undefined ? formatINR(t.balanceAfter) : '—', mono: true },
         { label: 'Processed By', value: t.processedBy },
         { label: 'Remarks', value: t.remarks ?? '—' },
@@ -242,6 +262,11 @@ export const TransactionsPage: React.FC = () => {
                         )}
                         {t.type}
                       </span>
+                      {t.lienPrincipalPaid !== undefined && (
+                        <p className="text-[10.5px] font-mono text-[#8C6D2E] mt-0.5">
+                          Principal: {formatINR(t.lienPrincipalPaid)} + Int: {formatINR(t.lienInterestPaid ?? 0)} · Left: {formatINR(t.lienRemainingAfter ?? 0)}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-2.5 text-[#5C6B7C] whitespace-nowrap tabular-nums">
                       {formatDateTime(t.dateTime)}

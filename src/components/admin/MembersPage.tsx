@@ -706,6 +706,90 @@ export const MembersPage: React.FC<MembersPageProps> = ({
                     </p>
                   </div>
                 </div>
+
+                {memberAccounts.sb.some(
+                  (a) => (a.lienAmount ?? 0) > 0 || (a.lienPayments?.length ?? 0) > 0
+                ) && (
+                  <div className="mt-4 space-y-2">
+                    <h5 className="font-semibold text-[#172E47]">Savings Lien Details</h5>
+                    {memberAccounts.sb
+                      .filter(
+                        (a) => (a.lienAmount ?? 0) > 0 || (a.lienPayments?.length ?? 0) > 0
+                      )
+                      .map((a) => {
+                        const taken = a.lienAmount ?? 0;
+                        const paid = a.lienPaidAmount ?? 0;
+                        const remaining = a.lienRemaining ?? taken;
+                        const intPaid = a.lienInterestPaid ?? 0;
+                        return (
+                          <div
+                            key={a.id}
+                            className="p-3 bg-[#FAF6ED] border border-[#E2DAC6] rounded space-y-2 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono font-semibold text-[#172E47]">
+                                {a.accountNumber}
+                              </span>
+                              <span className="text-[11px] text-[#8C6D2E] font-medium">
+                                Rate: {a.lienInterestRate ?? 18}% / month
+                                {a.lienDate ? ` · Since ${formatDate(a.lienDate)}` : ''}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                              <div>
+                                <span className="text-[#5C6B7C]">Lien Taken:</span>{' '}
+                                <strong className="font-mono text-[#172E47]">
+                                  {formatINR(taken, true)}
+                                </strong>
+                              </div>
+                              <div>
+                                <span className="text-[#5C6B7C]">Paid Principal:</span>{' '}
+                                <strong className="font-mono text-[#166534]">
+                                  {formatINR(paid, true)}
+                                </strong>
+                              </div>
+                              <div>
+                                <span className="text-[#5C6B7C]">Remaining:</span>{' '}
+                                <strong className="font-mono text-[#991B1B]">
+                                  {formatINR(remaining, true)}
+                                </strong>
+                              </div>
+                              <div>
+                                <span className="text-[#5C6B7C]">Interest Paid:</span>{' '}
+                                <strong className="font-mono text-[#8C6D2E]">
+                                  {formatINR(intPaid, true)}
+                                </strong>
+                              </div>
+                            </div>
+                            {(a.lienPayments?.length ?? 0) > 0 && (
+                              <div className="pt-2 border-t border-[#E2DAC6] space-y-1">
+                                <p className="text-[10.5px] font-semibold text-[#5C6B7C]">
+                                  Repayment History:
+                                </p>
+                                {a.lienPayments!.map((lp) => (
+                                  <div
+                                    key={lp.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                                  >
+                                    <span className="text-[#5C6B7C] font-mono">
+                                      {formatDate(lp.dateTime)} · {lp.transactionRef}
+                                    </span>
+                                    <span className="font-mono text-[#172E47]">
+                                      Paid {formatINR(lp.principalPaid)} + Int {formatINR(lp.interestPaid)} ={' '}
+                                      <strong className="text-[#166534]">
+                                        {formatINR(lp.totalReceived)}
+                                      </strong>{' '}
+                                      (Left: {formatINR(lp.remainingAfter)})
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
               </div>
             )}
 

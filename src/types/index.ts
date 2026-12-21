@@ -58,6 +58,7 @@ export enum TransactionType {
   RDOpening = 'RD Opening',
   RDCollection = 'RD Collection',
   InterestCredit = 'Interest Credit',
+  LienCollection = 'Lien Repayment',
   Reversal = 'Reversal',
 }
 
@@ -170,6 +171,17 @@ export interface SavingsInterestCreditRecord {
   transactionRef: string;
 }
 
+export interface LienPaymentRecord {
+  id: string;
+  dateTime: string;
+  principalPaid: number;
+  interestPaid: number;
+  totalReceived: number;
+  remainingAfter: number;
+  transactionRef: string;
+  remarks?: string;
+}
+
 export interface SavingsAccount {
   id: string;
   accountNumber: string; // RP-SB-100001
@@ -180,9 +192,13 @@ export interface SavingsAccount {
   remarks?: string;
   interestRate: number; // Illustrative demo rate
   lienAmount?: number;
+  lienRemaining?: number;
+  lienPaidAmount?: number;
+  lienInterestPaid?: number;
   lienInterestRate?: number; // % per month
   lienDate?: string;
   lienRemarks?: string;
+  lienPayments?: LienPaymentRecord[];
   monthlyClosingBalances?: Record<string, number>; // Keyed by 'YYYY-MM'
   interestCredits?: SavingsInterestCreditRecord[];
   openedById?: string;
@@ -277,6 +293,9 @@ export interface TransactionRecord {
   processedBy: string;
   processedById?: string;
   commissionEarned?: number;
+  lienPrincipalPaid?: number;
+  lienInterestPaid?: number;
+  lienRemainingAfter?: number;
   remarks?: string;
   reversedTransactionId?: string;
 }

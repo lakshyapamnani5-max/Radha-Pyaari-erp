@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Calculator,
   Shield,
+  IndianRupee,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
@@ -50,6 +51,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
     savingsWithdraw,
     updateSavingsStatus,
     updateSavingsLien,
+    recordSavingsLienPayment,
     notify,
   } = useApp();
   const db = useScopedDb();
@@ -89,12 +91,63 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
   const [lienAcc, setLienAcc] = useState<SavingsAccount | null>(null);
   const [lienAmountInput, setLienAmountInput] = useState('');
   const [lienRemarksInput, setLienRemarksInput] = useState('');
+  const [lienPayAcc, setLienPayAcc] = useState<SavingsAccount | null>(null);
+  const [lienPayPrincipal, setLienPayPrincipal] = useState('');
+  const [lienPayInterest, setLienPayInterest] = useState('');
+  const [lienPayRemarks, setLienPayRemarks] = useState('');
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
 
   const openLienModal = (acc: SavingsAccount) => {
     setLienAcc(acc);
-    setLienAmountInput(String(acc.lienAmount ?? 0));
+    setLienAmountInput(String(acc.lienRemaining ?? acc.lienAmount ?? 0));
     setLienRemarksInput(acc.lienRemarks ?? '');
+  };
+
+  const openLienPayModal = (acc: SavingsAccount) => {
+    const remaining = acc.lienRemaining ?? acc.lienAmount ?? 0;
+    const rate = acc.lienInterestRate ?? db.settings.savingsLienInterestRate ?? 18;
+    const suggestedInterest = Math.round(((remaining * rate) / 100) * 100) / 100;
+    setLienPayAcc(acc);
+    setLienPayPrincipal(String(remaining));
+    setLienPayInterest(String(suggestedInterest));
+    setLienPayRemarks('');
+  };
+
+  const handleLienPaySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!lienPayAcc) return;
+    const principalPaid = Number(lienPayPrincipal) || 0;
+    const interestPaid = Number(lienPayInterest) || 0;
+    const res = recordSavingsLienPayment({
+      accountId: lienPayAcc.id,
+      principalPaid,
+      interestPaid,
+      remarks: lienPayRemarks.trim(),
+    });
+    if (!res.ok) {
+      notify(res.error || 'Could not record lien payment.', 'error');
+      return;
+    }
+    if (res.txn) {
+      setPrintDoc({
+        title: 'Savings Lien Repayment Receipt',
+        referenceNo: res.txn.referenceNo,
+        amountHighlight: {
+          label: 'Total Amount Received (Principal + Interest)',
+          value: formatINR(res.txn.amount, true),
+        },
+        rows: [
+          { label: 'Account Number', value: res.txn.accountNumber, mono: true, emphasis: true },
+          { label: 'Member Name', value: res.txn.memberName },
+          { label: 'Member ID', value: res.txn.memberId, mono: true },
+          { label: 'Lien Principal Paid', value: formatINR(res.txn.lienPrincipalPaid ?? 0, true), mono: true },
+          { label: 'Lien Interest Paid', value: formatINR(res.txn.lienInterestPaid ?? 0, true), mono: true },
+          { label: 'Remaining Lien Balance', value: formatINR(res.txn.lienRemainingAfter ?? 0, true), mono: true, emphasis: true },
+          { label: 'Processed By', value: res.txn.processedBy },
+        ],
+      });
+    }
+    setLienPayAcc(null);
   };
 
   const handleLienSubmit = (e: React.FormEvent) => {
@@ -575,6 +628,130 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
         )}
       </Modal>
 
+      {/* Collect Lien Payment Modal */}
+      <Modal
+        open={!!lienPayAcc}
+        onClose={() => setLienPayAcc(null)}
+        title={`Collect Lien Payment · ${lienPayAcc?.accountNumber ?? ''}`}
+        subtitle={
+          lienPayAcc
+            ? `Lien Taken: ${formatINR(lienPayAcc.lienAmount ?? 0)} · Paid: ${formatINR(
+                lienPayAcc.lienPaidAmount ?? 0
+              )} · Remaining: ${formatINR(lienPayAcc.lienRemaining ?? lienPayAcc.lienAmount ?? 0)}`
+            : ''
+        }
+        size="sm"
+      >
+        {lienPayAcc && (
+          <form onSubmit={handleLienPaySubmit} className="space-y-4 text-xs">
+            <div className="p-3 bg-[#F8F6EF] border border-[#E2DAC6] rounded grid grid-cols-3 gap-2 text-center">
+              <div>
+                <p className="text-[10.5px] text-[#5C6B7C]">Lien Taken</p>
+                <p className="font-mono font-semibold text-[#172E47]">
+                  {formatINR(lienPayAcc.lienAmount ?? 0)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10.5px] text-[#5C6B7C]">Paid So Far</p>
+                <p className="font-mono font-semibold text-[#166534]">
+                  {formatINR(lienPayAcc.lienPaidAmount ?? 0)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10.5px] text-[#5C6B7C]">Remaining</p>
+                <p className="font-mono font-semibold text-[#991B1B]">
+                  {formatINR(lienPayAcc.lienRemaining ?? lienPayAcc.lienAmount ?? 0)}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Custom Principal Paid (INR) *
+              </label>
+              <input
+                type="number"
+                required
+                min={0}
+                max={lienPayAcc.lienRemaining ?? lienPayAcc.lienAmount ?? 0}
+                step="0.01"
+                value={lienPayPrincipal}
+                onChange={(e) => setLienPayPrincipal(e.target.value)}
+                placeholder="e.g. 3500"
+                className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47] tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Interest Received (INR @ {lienPayAcc.lienInterestRate ?? db.settings.savingsLienInterestRate ?? 18}% / mo) *
+              </label>
+              <input
+                type="number"
+                required
+                min={0}
+                step="0.01"
+                value={lienPayInterest}
+                onChange={(e) => setLienPayInterest(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47] tabular-nums"
+              />
+            </div>
+
+            <div className="p-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded space-y-1">
+              <div className="flex justify-between font-semibold text-[#166534]">
+                <span>Total Amount Received:</span>
+                <span className="font-mono text-sm">
+                  {formatINR(
+                    (Number(lienPayPrincipal) || 0) + (Number(lienPayInterest) || 0),
+                    true
+                  )}
+                </span>
+              </div>
+              <div className="flex justify-between text-[11px] text-[#5C6B7C]">
+                <span>Remaining Lien After Payment:</span>
+                <span className="font-mono font-semibold text-[#172E47]">
+                  {formatINR(
+                    Math.max(
+                      0,
+                      (lienPayAcc.lienRemaining ?? lienPayAcc.lienAmount ?? 0) -
+                        (Number(lienPayPrincipal) || 0)
+                    ),
+                    true
+                  )}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
+              <input
+                type="text"
+                value={lienPayRemarks}
+                onChange={(e) => setLienPayRemarks(e.target.value)}
+                placeholder="Optional payment note"
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#EFECE4]">
+              <button
+                type="button"
+                onClick={() => setLienPayAcc(null)}
+                className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-[#166534] hover:bg-[#14532D] text-white font-medium rounded"
+              >
+                Record Lien Payment
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
       <SavingsRegisterModal
         account={registerAcc}
         onClose={() => setRegisterAcc(null)}
@@ -679,9 +856,13 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-semibold text-[#172E47] tabular-nums whitespace-nowrap">
                         <div>{formatINR(acc.balance)}</div>
-                        {(acc.lienAmount ?? 0) > 0 && (
+                        {(acc.lienRemaining ?? acc.lienAmount ?? 0) > 0 && (
                           <div className="text-[10.5px] font-normal text-[#991B1B]">
-                            Lien: {formatINR(acc.lienAmount ?? 0)} ({acc.lienInterestRate ?? db.settings.savingsLienInterestRate ?? 18}%/mo)
+                            Lien: {formatINR(acc.lienRemaining ?? acc.lienAmount ?? 0)} left
+                            {(acc.lienPaidAmount ?? 0) > 0
+                              ? ` (of ${formatINR(acc.lienAmount ?? 0)})`
+                              : ''}{' '}
+                            · {acc.lienInterestRate ?? db.settings.savingsLienInterestRate ?? 18}%/mo
                           </div>
                         )}
                       </td>
@@ -714,6 +895,17 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
                             <Shield className="w-3 h-3 text-[#B99A55]" />
                             Lien
                           </button>
+                          {(acc.lienRemaining ?? acc.lienAmount ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => openLienPayModal(acc)}
+                              title="Collect Lien Payment (Custom Amount + Interest)"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#166534] bg-[#F0FDF4] hover:bg-[#DCFCE7] rounded"
+                            >
+                              <IndianRupee className="w-3 h-3" />
+                              Pay Lien
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setRegisterAcc(acc)}
@@ -1002,6 +1194,130 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
                 className="px-4 py-2 bg-[#172E47] hover:bg-[#1E3A5A] text-white font-medium rounded"
               >
                 Save Lien
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Collect Lien Payment Modal */}
+      <Modal
+        open={!!lienPayAcc}
+        onClose={() => setLienPayAcc(null)}
+        title={`Collect Lien Payment · ${lienPayAcc?.accountNumber ?? ''}`}
+        subtitle={
+          lienPayAcc
+            ? `Lien Taken: ${formatINR(lienPayAcc.lienAmount ?? 0)} · Paid: ${formatINR(
+                lienPayAcc.lienPaidAmount ?? 0
+              )} · Remaining: ${formatINR(lienPayAcc.lienRemaining ?? lienPayAcc.lienAmount ?? 0)}`
+            : ''
+        }
+        size="sm"
+      >
+        {lienPayAcc && (
+          <form onSubmit={handleLienPaySubmit} className="space-y-4 text-xs">
+            <div className="p-3 bg-[#F8F6EF] border border-[#E2DAC6] rounded grid grid-cols-3 gap-2 text-center">
+              <div>
+                <p className="text-[10.5px] text-[#5C6B7C]">Lien Taken</p>
+                <p className="font-mono font-semibold text-[#172E47]">
+                  {formatINR(lienPayAcc.lienAmount ?? 0)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10.5px] text-[#5C6B7C]">Paid So Far</p>
+                <p className="font-mono font-semibold text-[#166534]">
+                  {formatINR(lienPayAcc.lienPaidAmount ?? 0)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10.5px] text-[#5C6B7C]">Remaining</p>
+                <p className="font-mono font-semibold text-[#991B1B]">
+                  {formatINR(lienPayAcc.lienRemaining ?? lienPayAcc.lienAmount ?? 0)}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Custom Principal Paid (INR) *
+              </label>
+              <input
+                type="number"
+                required
+                min={0}
+                max={lienPayAcc.lienRemaining ?? lienPayAcc.lienAmount ?? 0}
+                step="0.01"
+                value={lienPayPrincipal}
+                onChange={(e) => setLienPayPrincipal(e.target.value)}
+                placeholder="e.g. 3500"
+                className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47] tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Interest Received (INR @ {lienPayAcc.lienInterestRate ?? db.settings.savingsLienInterestRate ?? 18}% / mo) *
+              </label>
+              <input
+                type="number"
+                required
+                min={0}
+                step="0.01"
+                value={lienPayInterest}
+                onChange={(e) => setLienPayInterest(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47] tabular-nums"
+              />
+            </div>
+
+            <div className="p-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded space-y-1">
+              <div className="flex justify-between font-semibold text-[#166534]">
+                <span>Total Amount Received:</span>
+                <span className="font-mono text-sm">
+                  {formatINR(
+                    (Number(lienPayPrincipal) || 0) + (Number(lienPayInterest) || 0),
+                    true
+                  )}
+                </span>
+              </div>
+              <div className="flex justify-between text-[11px] text-[#5C6B7C]">
+                <span>Remaining Lien After Payment:</span>
+                <span className="font-mono font-semibold text-[#172E47]">
+                  {formatINR(
+                    Math.max(
+                      0,
+                      (lienPayAcc.lienRemaining ?? lienPayAcc.lienAmount ?? 0) -
+                        (Number(lienPayPrincipal) || 0)
+                    ),
+                    true
+                  )}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
+              <input
+                type="text"
+                value={lienPayRemarks}
+                onChange={(e) => setLienPayRemarks(e.target.value)}
+                placeholder="Optional payment note"
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#EFECE4]">
+              <button
+                type="button"
+                onClick={() => setLienPayAcc(null)}
+                className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-[#166534] hover:bg-[#14532D] text-white font-medium rounded"
+              >
+                Record Lien Payment
               </button>
             </div>
           </form>
