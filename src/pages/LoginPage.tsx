@@ -158,7 +158,7 @@ export const LoginPage: React.FC = () => {
                 }}
                 className="text-[#5C6B7C] hover:text-[#112C48] font-medium"
               >
-                Staff Login
+                Agent Login
               </button>
               <button
                 type="button"
@@ -453,7 +453,7 @@ export const LoginPage: React.FC = () => {
                   }}
                   className="text-xs font-medium text-[#5C6B7C] hover:text-[#172E47] whitespace-nowrap"
                 >
-                  Staff Login
+                  Agent Login
                 </button>
                 <button
                   type="button"

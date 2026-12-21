@@ -388,10 +388,11 @@ export const StaffPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => openAssignModal(s)}
-                          title="Assign members"
-                          className="p-1.5 text-[#8C6D2E] hover:text-[#172E47] hover:bg-[#F8F6EF] rounded"
+                          title="Assign customers to agent"
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#8C6D2E] hover:text-[#172E47] hover:bg-[#F8F6EF] rounded"
                         >
                           <Users className="w-3.5 h-3.5" />
+                          Assign
                         </button>
                         <button
                           type="button"
