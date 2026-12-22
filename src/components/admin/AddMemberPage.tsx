@@ -48,11 +48,11 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
     // A. Personal
     fullName: '',
     fatherOrSpouseName: '',
-    dob: '1990-01-15',
+    dob: '',
     gender: 'Male' as 'Male' | 'Female' | 'Other',
     maritalStatus: 'Married' as 'Single' | 'Married' | 'Widowed' | 'Divorced',
     occupation: '',
-    annualIncome: '450000',
+    annualIncome: '',
     // B. Contact
     mobile: '',
     altMobile: '',
@@ -60,8 +60,8 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
     houseNo: '',
     street: '',
     area: '',
-    city: 'Jaipur',
-    state: 'Rajasthan',
+    city: 'Ulhasnagar',
+    state: 'Maharashtra',
     pinCode: '',
     // C. KYC (synthetic)
     aadhaarNumber: '',
@@ -70,7 +70,7 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
     // D. Nominee
     nomineeName: '',
     nomineeRelationship: 'Spouse',
-    nomineeDob: '1992-05-10',
+    nomineeDob: '',
     nomineeGender: 'Female' as 'Male' | 'Female' | 'Other',
     nomineeMobile: '',
     nomineeAddress: '',
