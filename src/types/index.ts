@@ -308,6 +308,17 @@ export interface FDScheme {
   rate: number; // Illustrative demo rate
 }
 
+export interface MemberFormRequiredConfig {
+  fatherOrSpouseName: boolean;
+  mobile: boolean;
+  address: boolean;
+  pinCode: boolean;
+  aadhaarNumber: boolean;
+  panNumber: boolean;
+  nomineeName: boolean;
+  nomineeMobile: boolean;
+}
+
 export interface AppSettings {
   societyName: string;
   societyShortName: string;
@@ -322,6 +333,7 @@ export interface AppSettings {
   rdInterestRate: number;
   rdPenaltyPerMissedMonth: number;
   fdSchemes: FDScheme[];
+  memberFormRequiredFields?: MemberFormRequiredConfig;
   ratesDisclaimer: string;
 }
 

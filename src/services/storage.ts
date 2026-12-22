@@ -1,4 +1,4 @@
-import { AppDatabase, AppSettings, AuthSession, DepositFrequency, InterestPayoutType, RDInstallment } from '../types';
+import { AppDatabase, AppSettings, AuthSession, DepositFrequency, InterestPayoutType, MemberFormRequiredConfig, RDInstallment } from '../types';
 import { addMonthsISO } from './format';
 
 const DB_KEY = 'radha_pyaari_erp_db_v2';
@@ -98,6 +98,17 @@ export function generateRDSchedule(
 
 const AVATAR_COLORS = ['#172E47', '#2B4C6F', '#8C6D2E', '#4F3E5E', '#2D594A', '#6E3B3B'];
 
+export const DEFAULT_MEMBER_FORM_REQUIRED_FIELDS: MemberFormRequiredConfig = {
+  fatherOrSpouseName: true,
+  mobile: true,
+  address: true,
+  pinCode: true,
+  aadhaarNumber: true,
+  panNumber: true,
+  nomineeName: true,
+  nomineeMobile: true,
+};
+
 export function createDefaultSettings(): AppSettings {
   return {
     societyName: 'Radha Pyaari Urban Co-operative Credit Society',
@@ -119,6 +130,7 @@ export function createDefaultSettings(): AppSettings {
       { id: 'fd-36m', name: 'Three-Year (36 Months)', tenureMonths: 36, rate: 8.25 },
       { id: 'fd-60m', name: 'Long-Term (60 Months)', tenureMonths: 60, rate: 8.5 },
     ],
+    memberFormRequiredFields: { ...DEFAULT_MEMBER_FORM_REQUIRED_FIELDS },
     ratesDisclaimer: 'Configure actual society interest rates in Settings.',
   };
 }
@@ -176,6 +188,10 @@ export function loadDatabase(): AppDatabase {
       settings: {
         ...createDefaultSettings(),
         ...parsed.settings,
+        memberFormRequiredFields: {
+          ...DEFAULT_MEMBER_FORM_REQUIRED_FIELDS,
+          ...(parsed.settings.memberFormRequiredFields ?? {}),
+        },
       },
       counters: {
         ...createEmptyDatabase().counters,

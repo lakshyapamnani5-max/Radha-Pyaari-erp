@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Upload, FileText, Wallet, ArrowLeft, ShieldAlert } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { KycStatus, Member, MemberCategory, MemberStatus, MembershipType, StaffStatus, UserRole } from '../../types';
-import { nextMemberId } from '../../services/storage';
+import { DEFAULT_MEMBER_FORM_REQUIRED_FIELDS, nextMemberId } from '../../services/storage';
 import { todayISO } from '../../services/format';
 import { KycDocKey, saveKycDocToFirestore } from '../../services/firebaseSync';
 
@@ -26,6 +26,10 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
 }) => {
   const { db, session, registerMember, notify } = useApp();
   const previewMemberId = nextMemberId(db).id;
+  const reqFields = {
+    ...DEFAULT_MEMBER_FORM_REQUIRED_FIELDS,
+    ...(db.settings.memberFormRequiredFields ?? {}),
+  };
 
   const [createdMember, setCreatedMember] = useState<Member | null>(null);
   const [createdPassword, setCreatedPassword] = useState('');
@@ -112,8 +116,14 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
   const validate = (): boolean => {
     const e: Record<string, string> = {};
     if (form.fullName.trim().length < 2) e.fullName = 'Enter member full name.';
-    if (!form.fatherOrSpouseName.trim()) e.fatherOrSpouseName = 'Required.';
-    if (!/^\d{10}$/.test(form.mobile.trim())) e.mobile = 'Enter a valid 10-digit mobile number.';
+    if (reqFields.fatherOrSpouseName && !form.fatherOrSpouseName.trim()) {
+      e.fatherOrSpouseName = 'Required.';
+    }
+    if (form.mobile.trim()) {
+      if (!/^\d{10}$/.test(form.mobile.trim())) e.mobile = 'Enter a valid 10-digit mobile number.';
+    } else if (reqFields.mobile) {
+      e.mobile = 'Enter a valid 10-digit mobile number.';
+    }
     const normalizedEmail = form.email.trim().toLowerCase();
     if (!normalizedEmail) {
       e.email = 'Email is required for member login.';
@@ -124,16 +134,35 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
     ) {
       e.email = 'A member with this email is already registered.';
     }
-    if (!form.houseNo.trim() || !form.city.trim()) e.address = 'House number and city are required.';
-    if (!/^\d{6}$/.test(form.pinCode.trim())) e.pinCode = 'Enter 6-digit PIN code.';
-    if (!/^\d{12}$/.test(form.aadhaarNumber.replace(/\s/g, ''))) {
+    if (reqFields.address && (!form.houseNo.trim() || !form.city.trim())) {
+      e.address = 'House number and city are required.';
+    }
+    if (form.pinCode.trim()) {
+      if (!/^\d{6}$/.test(form.pinCode.trim())) e.pinCode = 'Enter 6-digit PIN code.';
+    } else if (reqFields.pinCode) {
+      e.pinCode = 'Enter 6-digit PIN code.';
+    }
+    const cleanAadhaar = form.aadhaarNumber.replace(/\s/g, '');
+    if (cleanAadhaar) {
+      if (!/^\d{12}$/.test(cleanAadhaar)) e.aadhaarNumber = 'Enter a valid 12-digit Aadhaar number.';
+    } else if (reqFields.aadhaarNumber) {
       e.aadhaarNumber = 'Enter a valid 12-digit Aadhaar number.';
     }
-    if (!/^[A-Z]{5}\d{4}[A-Z]$/i.test(form.panNumber.trim())) {
+    if (form.panNumber.trim()) {
+      if (!/^[A-Z]{5}\d{4}[A-Z]$/i.test(form.panNumber.trim())) {
+        e.panNumber = 'Enter a valid PAN format (e.g. ABCDE1234F).';
+      }
+    } else if (reqFields.panNumber) {
       e.panNumber = 'Enter a valid PAN format (e.g. ABCDE1234F).';
     }
-    if (!form.nomineeName.trim()) e.nomineeName = 'Nominee full name required.';
-    if (!/^\d{10}$/.test(form.nomineeMobile.trim())) {
+    if (reqFields.nomineeName && !form.nomineeName.trim()) {
+      e.nomineeName = 'Nominee full name required.';
+    }
+    if (form.nomineeMobile.trim()) {
+      if (!/^\d{10}$/.test(form.nomineeMobile.trim())) {
+        e.nomineeMobile = 'Enter 10-digit nominee mobile.';
+      }
+    } else if (reqFields.nomineeMobile) {
       e.nomineeMobile = 'Enter 10-digit nominee mobile.';
     }
     if (form.password.length < 6) e.password = 'Minimum 6 characters.';
@@ -374,7 +403,7 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
           </div>
           <div>
             <label className="block font-medium text-[#172E47] mb-1">
-              Father's / Spouse Name *
+              Father's / Spouse Name{reqFields.fatherOrSpouseName ? ' *' : ''}
             </label>
             <input
               type="text"
@@ -457,7 +486,9 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
           <div>
-            <label className="block font-medium text-[#172E47] mb-1">Mobile Number *</label>
+            <label className="block font-medium text-[#172E47] mb-1">
+              Mobile Number{reqFields.mobile ? ' *' : ''}
+            </label>
             <input
               type="tel"
               maxLength={10}
@@ -493,7 +524,9 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
             {errors.email && <p className="text-[11px] text-[#DC2626] mt-1">{errors.email}</p>}
           </div>
           <div>
-            <label className="block font-medium text-[#172E47] mb-1">House Number *</label>
+            <label className="block font-medium text-[#172E47] mb-1">
+              House Number{reqFields.address ? ' *' : ''}
+            </label>
             <input
               type="text"
               value={form.houseNo}
@@ -520,7 +553,9 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
             />
           </div>
           <div>
-            <label className="block font-medium text-[#172E47] mb-1">City *</label>
+            <label className="block font-medium text-[#172E47] mb-1">
+              City{reqFields.address ? ' *' : ''}
+            </label>
             <input
               type="text"
               value={form.city}
@@ -538,7 +573,9 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
             />
           </div>
           <div>
-            <label className="block font-medium text-[#172E47] mb-1">PIN Code *</label>
+            <label className="block font-medium text-[#172E47] mb-1">
+              PIN Code{reqFields.pinCode ? ' *' : ''}
+            </label>
             <input
               type="text"
               maxLength={6}
@@ -560,7 +597,7 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs mb-4">
           <div>
             <label className="block font-medium text-[#172E47] mb-1">
-              Aadhaar Number *
+              Aadhaar Number{reqFields.aadhaarNumber ? ' *' : ''}
             </label>
             <input
               type="text"
@@ -575,7 +612,9 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
             )}
           </div>
           <div>
-            <label className="block font-medium text-[#172E47] mb-1">PAN Number *</label>
+            <label className="block font-medium text-[#172E47] mb-1">
+              PAN Number{reqFields.panNumber ? ' *' : ''}
+            </label>
             <input
               type="text"
               maxLength={10}
@@ -650,7 +689,9 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
           <div>
-            <label className="block font-medium text-[#172E47] mb-1">Nominee Full Name *</label>
+            <label className="block font-medium text-[#172E47] mb-1">
+              Nominee Full Name{reqFields.nomineeName ? ' *' : ''}
+            </label>
             <input
               type="text"
               value={form.nomineeName}
@@ -704,7 +745,9 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
             </select>
           </div>
           <div>
-            <label className="block font-medium text-[#172E47] mb-1">Nominee Mobile *</label>
+            <label className="block font-medium text-[#172E47] mb-1">
+              Nominee Mobile{reqFields.nomineeMobile ? ' *' : ''}
+            </label>
             <input
               type="tel"
               maxLength={10}

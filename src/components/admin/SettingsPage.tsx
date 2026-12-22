@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { Download, Upload, RotateCcw, Save, ShieldAlert, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { DEFAULT_MEMBER_FORM_REQUIRED_FIELDS } from '../../services/storage';
+import { MemberFormRequiredConfig } from '../../types';
 import { ConfirmDialog, PasswordConfirmDialog } from '../common/Modal';
 
 export const SettingsPage: React.FC = () => {
@@ -35,6 +37,10 @@ export const SettingsPage: React.FC = () => {
   });
 
   const [schemes, setSchemes] = useState(db.settings.fdSchemes);
+  const [reqFields, setReqFields] = useState<MemberFormRequiredConfig>({
+    ...DEFAULT_MEMBER_FORM_REQUIRED_FIELDS,
+    ...(db.settings.memberFormRequiredFields ?? {}),
+  });
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,6 +57,7 @@ export const SettingsPage: React.FC = () => {
       rdInterestRate: Number(form.rdInterestRate) || 0,
       rdPenaltyPerMissedMonth: Number(form.rdPenaltyPerMissedMonth) || 0,
       fdSchemes: schemes,
+      memberFormRequiredFields: reqFields,
     });
   };
 
@@ -280,6 +287,50 @@ export const SettingsPage: React.FC = () => {
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-[#EFECE4]">
+            <div className="mb-3">
+              <p className="font-medium text-[#172E47]">
+                Add Member Form — Required Fields (Applies to All Roles)
+              </p>
+              <p className="text-[11px] text-[#5C6B7C] mt-0.5">
+                Toggle which fields are mandatory when Admin, Staff, or Agents register a new
+                member. Full Name, Login Email, and Password are always required.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {(
+                [
+                  { key: 'fatherOrSpouseName', label: "Father's / Spouse Name" },
+                  { key: 'mobile', label: 'Mobile Number' },
+                  { key: 'address', label: 'House No. & City' },
+                  { key: 'pinCode', label: 'PIN Code' },
+                  { key: 'aadhaarNumber', label: 'Aadhaar Number' },
+                  { key: 'panNumber', label: 'PAN Number' },
+                  { key: 'nomineeName', label: 'Nominee Name' },
+                  { key: 'nomineeMobile', label: 'Nominee Mobile' },
+                ] as { key: keyof MemberFormRequiredConfig; label: string }[]
+              ).map(({ key, label }) => {
+                const enabled = reqFields[key];
+                return (
+                  <label
+                    key={key}
+                    className="flex items-center justify-between gap-2 px-3 py-2 bg-[#F8F6EF]/70 border border-[#E2DAC6] rounded cursor-pointer hover:border-[#B99A55]"
+                  >
+                    <span className="text-[#172E47] font-medium">{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={(e) =>
+                        setReqFields((prev) => ({ ...prev, [key]: e.target.checked }))
+                      }
+                      className="rounded border-[#D8D1C0] text-[#172E47]"
+                    />
+                  </label>
+                );
+              })}
             </div>
           </div>
 

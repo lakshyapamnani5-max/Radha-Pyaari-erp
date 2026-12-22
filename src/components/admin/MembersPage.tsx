@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { KycStatus, Member, MemberCategory, MemberStatus, MembershipType, StaffStatus, UserRole } from '../../types';
+import { DEFAULT_MEMBER_FORM_REQUIRED_FIELDS } from '../../services/storage';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import {
   formatAddress,
@@ -46,6 +47,10 @@ export const MembersPage: React.FC<MembersPageProps> = ({
 }) => {
   const { db: fullDb, session, updateMember, toggleMemberStatus, deleteMember, notify } = useApp();
   const db = useScopedDb();
+  const reqFields = {
+    ...DEFAULT_MEMBER_FORM_REQUIRED_FIELDS,
+    ...(fullDb.settings.memberFormRequiredFields ?? {}),
+  };
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -875,10 +880,12 @@ export const MembersPage: React.FC<MembersPageProps> = ({
               />
             </div>
             <div>
-              <label className="block font-medium text-[#172E47] mb-1">Mobile Number</label>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Mobile Number{reqFields.mobile ? ' *' : ''}
+              </label>
               <input
                 type="tel"
-                required
+                required={reqFields.mobile}
                 value={editForm.mobile ?? ''}
                 onChange={(e) => setEditForm((p) => ({ ...p, mobile: e.target.value }))}
                 className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
