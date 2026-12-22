@@ -305,7 +305,7 @@ export const SettingsPage: React.FC = () => {
                 [
                   { key: 'fatherOrSpouseName', label: "Father's / Spouse Name" },
                   { key: 'mobile', label: 'Mobile Number' },
-                  { key: 'address', label: 'House No. & City' },
+                  { key: 'address', label: 'Address Line 1 & City' },
                   { key: 'pinCode', label: 'PIN Code' },
                   { key: 'aadhaarNumber', label: 'Aadhaar Number' },
                   { key: 'panNumber', label: 'PAN Number' },

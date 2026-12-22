@@ -135,7 +135,7 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
       e.email = 'A member with this email is already registered.';
     }
     if (reqFields.address && (!form.houseNo.trim() || !form.city.trim())) {
-      e.address = 'House number and city are required.';
+      e.address = 'Address Line 1 and city are required.';
     }
     if (form.pinCode.trim()) {
       if (!/^\d{6}$/.test(form.pinCode.trim())) e.pinCode = 'Enter 6-digit PIN code.';
@@ -525,30 +525,33 @@ export const AddMemberPage: React.FC<AddMemberPageProps> = ({
           </div>
           <div>
             <label className="block font-medium text-[#172E47] mb-1">
-              House Number{reqFields.address ? ' *' : ''}
+              Address Line 1{reqFields.address ? ' *' : ''}
             </label>
             <input
               type="text"
               value={form.houseNo}
               onChange={(e) => setForm((p) => ({ ...p, houseNo: e.target.value }))}
+              placeholder="House / Flat No., Building"
               className={inputCls(errors.address)}
             />
           </div>
           <div>
-            <label className="block font-medium text-[#172E47] mb-1">Street</label>
+            <label className="block font-medium text-[#172E47] mb-1">Address Line 2</label>
             <input
               type="text"
               value={form.street}
               onChange={(e) => setForm((p) => ({ ...p, street: e.target.value }))}
+              placeholder="Street / Road / Colony"
               className={inputCls()}
             />
           </div>
           <div>
-            <label className="block font-medium text-[#172E47] mb-1">Area / Locality</label>
+            <label className="block font-medium text-[#172E47] mb-1">Address Line 3</label>
             <input
               type="text"
               value={form.area}
               onChange={(e) => setForm((p) => ({ ...p, area: e.target.value }))}
+              placeholder="Area / Locality / Landmark"
               className={inputCls()}
             />
           </div>
