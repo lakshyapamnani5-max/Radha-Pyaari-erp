@@ -51,6 +51,7 @@ import {
 } from 'firebase/auth';
 import {
   auth,
+  changeMemberAuthPassword,
   createMemberAuthUser,
   formatFirebaseAuthError,
   initAnalytics,
@@ -120,6 +121,21 @@ interface AppContextValue {
     initialPassword: string
   ) => Promise<RegisterMemberResult>;
   updateMember: (memberId: string, updates: Partial<Member>) => void;
+  updateMemberPassword: (
+    memberId: string,
+    newPassword: string,
+    currentPasswordOverride?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  resetAllMemberPasswords: (
+    prefix?: string,
+    startNumber?: number
+  ) => Promise<{
+    ok: boolean;
+    updated: number;
+    skipped: number;
+    failed: { memberId: string; name: string; reason: string }[];
+    error?: string;
+  }>;
   toggleMemberStatus: (memberId: string) => void;
   deleteMember: (memberId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
 
@@ -603,7 +619,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const next: AppDatabase = {
         ...dbRef.current,
         credentials: dbRef.current.credentials.map((c) =>
-          c.memberId === memberId ? { ...c, firstLoginCompleted: true } : c
+          c.memberId === memberId
+            ? { ...c, password: newPassword, firstLoginCompleted: true }
+            : c
         ),
       };
       dbRef.current = next;
@@ -925,6 +943,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 memberId: mergedId,
                 email: normalizedEmail,
                 authUid,
+                password: initialPassword,
                 firstLoginCompleted: false,
                 createdAt: new Date().toISOString(),
               },
@@ -969,6 +988,166 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notify('Member record updated.');
     },
     [commitDb, notify]
+  );
+
+  const updateMemberPassword = useCallback(
+    async (
+      memberId: string,
+      newPassword: string,
+      currentPasswordOverride?: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (session?.role !== UserRole.Admin) {
+        return { ok: false, error: 'Only Admin can change member passwords.' };
+      }
+      if (!newPassword || newPassword.length < 6) {
+        return { ok: false, error: 'New password must be at least 6 characters.' };
+      }
+      const member = dbRef.current.members.find((m) => m.id === memberId);
+      if (!member) {
+        return { ok: false, error: 'Member not found.' };
+      }
+      const cred = dbRef.current.credentials.find((c) => c.memberId === memberId);
+      const email = (member.email || cred?.email || '').trim().toLowerCase();
+      if (!email) {
+        return { ok: false, error: 'Member has no login email configured.' };
+      }
+      const currentPassword = (currentPasswordOverride ?? '').trim() || cred?.password || '';
+      if (!currentPassword) {
+        return {
+          ok: false,
+          error:
+            'Current password is not stored for this member. Enter their current password to update it directly.',
+        };
+      }
+
+      try {
+        await changeMemberAuthPassword(email, currentPassword, newPassword);
+      } catch (err) {
+        return { ok: false, error: formatFirebaseAuthError(err) };
+      }
+
+      try {
+        await commitDbAsync((prev) => {
+          const exists = prev.credentials.some((c) => c.memberId === memberId);
+          return {
+            ...prev,
+            credentials: exists
+              ? prev.credentials.map((c) =>
+                  c.memberId === memberId
+                    ? { ...c, email, password: newPassword, firstLoginCompleted: true }
+                    : c
+                )
+              : [
+                  ...prev.credentials,
+                  {
+                    memberId,
+                    email,
+                    password: newPassword,
+                    firstLoginCompleted: true,
+                    createdAt: new Date().toISOString(),
+                  },
+                ],
+          };
+        });
+      } catch (err) {
+        return {
+          ok: false,
+          error: `Firebase Auth password changed, but saving to Realtime DB failed: ${
+            err instanceof Error ? err.message : 'check RTDB rules'
+          }`,
+        };
+      }
+
+      notify(`Password updated for ${member.fullName}.`);
+      return { ok: true };
+    },
+    [session, commitDbAsync, notify]
+  );
+
+  const resetAllMemberPasswords = useCallback(
+    async (prefix = 'RP-MEM-', startNumber = 1) => {
+      if (session?.role !== UserRole.Admin) {
+        return {
+          ok: false,
+          updated: 0,
+          skipped: 0,
+          failed: [],
+          error: 'Only Admin can reset all member passwords.',
+        };
+      }
+
+      const sortedMembers = [...dbRef.current.members].sort((a, b) =>
+        a.id.localeCompare(b.id)
+      );
+      const credByMember = new Map(
+        dbRef.current.credentials.map((c) => [c.memberId, c])
+      );
+
+      let updated = 0;
+      let skipped = 0;
+      const failed: { memberId: string; name: string; reason: string }[] = [];
+      const updatedPasswords: Record<string, { email: string; password: string }> = {};
+
+      for (let i = 0; i < sortedMembers.length; i += 1) {
+        const m = sortedMembers[i];
+        const cred = credByMember.get(m.id);
+        const email = (m.email || cred?.email || '').trim().toLowerCase();
+        const targetPassword = `${prefix}${String(startNumber + i).padStart(3, '0')}`;
+
+        if (!email || !cred?.password) {
+          skipped += 1;
+          continue;
+        }
+        if (cred.password === targetPassword) {
+          updatedPasswords[m.id] = { email, password: targetPassword };
+          updated += 1;
+          continue;
+        }
+        try {
+          await changeMemberAuthPassword(email, cred.password, targetPassword);
+          updatedPasswords[m.id] = { email, password: targetPassword };
+          updated += 1;
+        } catch (err) {
+          failed.push({
+            memberId: m.id,
+            name: m.fullName,
+            reason: formatFirebaseAuthError(err),
+          });
+        }
+      }
+
+      if (Object.keys(updatedPasswords).length > 0) {
+        try {
+          await commitDbAsync((prev) => ({
+            ...prev,
+            credentials: prev.credentials.map((c) => {
+              const nextEntry = updatedPasswords[c.memberId];
+              return nextEntry
+                ? {
+                    ...c,
+                    email: nextEntry.email,
+                    password: nextEntry.password,
+                    firstLoginCompleted: true,
+                  }
+                : c;
+            }),
+          }));
+        } catch (err) {
+          return {
+            ok: false,
+            updated,
+            skipped,
+            failed,
+            error: `Updated Firebase Auth for ${updated} member(s), but saving to Realtime DB failed: ${
+              err instanceof Error ? err.message : 'check RTDB rules'
+            }`,
+          };
+        }
+      }
+
+      return { ok: true, updated, skipped, failed };
+    },
+    [session, commitDbAsync]
   );
 
   const toggleMemberStatus = useCallback(
@@ -2176,6 +2355,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         getStaffById,
         registerMember,
         updateMember,
+        updateMemberPassword,
+        resetAllMemberPasswords,
         toggleMemberStatus,
         deleteMember,
         openSavingsAccount,

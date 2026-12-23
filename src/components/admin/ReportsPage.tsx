@@ -3,14 +3,16 @@ import { Download, Printer } from 'lucide-react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { AccountStatus, MemberStatus, TransactionStatus } from '../../types';
+import { AccountStatus, MemberStatus, TransactionStatus, UserRole } from '../../types';
 import { exportToCSV, formatDate, formatINR } from '../../services/format';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 
 const CHART_COLORS = ['#172E47', '#B99A55', '#2D594A', '#6E3B3B'];
 
 export const ReportsPage: React.FC = () => {
+  const { session } = useApp();
   const db = useScopedDb();
+  const isAdmin = session?.role === UserRole.Admin;
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
 
   const totalSB = db.savingsAccounts
@@ -174,8 +176,46 @@ export const ReportsPage: React.FC = () => {
         {[
           {
             title: 'Member Register',
-            desc: `${db.members.length} members with KYC & nominee references.`,
-            onExport: () =>
+            desc: isAdmin
+              ? `${db.members.length} members with number, login ID & password.`
+              : `${db.members.length} members with KYC & nominee references.`,
+            onExport: () => {
+              if (isAdmin) {
+                const credByMember = new Map(
+                  db.credentials.map((c) => [c.memberId, c])
+                );
+                exportToCSV(
+                  'member_register.csv',
+                  [
+                    'Member ID',
+                    'Name',
+                    'Number',
+                    'Login ID',
+                    'Password',
+                    'City',
+                    'Type',
+                    'Joining Date',
+                    'KYC',
+                    'Status',
+                  ],
+                  db.members.map((m) => {
+                    const cred = credByMember.get(m.id);
+                    return [
+                      m.id,
+                      m.fullName,
+                      m.mobile,
+                      m.email || cred?.email || '',
+                      cred?.password ?? '',
+                      m.city,
+                      m.membershipType,
+                      formatDate(m.joiningDate),
+                      m.kycStatus,
+                      m.status,
+                    ];
+                  })
+                );
+                return;
+              }
               exportToCSV(
                 'member_register.csv',
                 ['Member ID', 'Name', 'Mobile', 'City', 'Type', 'Joining Date', 'KYC', 'Status'],
@@ -189,7 +229,8 @@ export const ReportsPage: React.FC = () => {
                   m.kycStatus,
                   m.status,
                 ])
-              ),
+              );
+            },
           },
           {
             title: 'Savings Balances',
