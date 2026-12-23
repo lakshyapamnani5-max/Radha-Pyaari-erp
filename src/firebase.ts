@@ -5,6 +5,7 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
+  updatePassword,
 } from 'firebase/auth';
 import { getDatabase } from 'firebase/database';
 import { getFirestore } from 'firebase/firestore';
@@ -65,6 +66,37 @@ export async function createMemberAuthUser(
       }
     }
     throw err;
+  }
+}
+
+/**
+ * Updates an existing member's password in Firebase Authentication using the secondary
+ * app instance so the currently signed-in Admin session is NOT interrupted.
+ * Requires the member's current password (client SDK limitation without Admin SDK).
+ */
+export async function changeMemberAuthPassword(
+  email: string,
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const secondaryName = 'memberCreator';
+  const secondaryApp =
+    getApps().find((a) => a.name === secondaryName) ??
+    initializeApp(firebaseConfig, secondaryName);
+  const secondaryAuth = getAuth(secondaryApp);
+  try {
+    const credential = await signInWithEmailAndPassword(
+      secondaryAuth,
+      email,
+      currentPassword
+    );
+    await updatePassword(credential.user, newPassword);
+  } finally {
+    try {
+      await firebaseSignOut(secondaryAuth);
+    } catch {
+      // ignore sign-out error
+    }
   }
 }
 

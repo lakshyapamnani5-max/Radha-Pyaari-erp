@@ -11,12 +11,17 @@ import {
   Upload,
   X,
   Trash2,
+  Download,
+  KeyRound,
+  RefreshCw,
+  EyeOff,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { KycStatus, Member, MemberCategory, MemberStatus, MembershipType, StaffStatus, UserRole } from '../../types';
 import { DEFAULT_MEMBER_FORM_REQUIRED_FIELDS } from '../../services/storage';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import {
+  exportToCSV,
   formatAddress,
   formatDate,
   formatINR,
@@ -45,7 +50,16 @@ export const MembersPage: React.FC<MembersPageProps> = ({
   onAddMember,
   onOpenSavingsForMember,
 }) => {
-  const { db: fullDb, session, updateMember, toggleMemberStatus, deleteMember, notify } = useApp();
+  const {
+    db: fullDb,
+    session,
+    updateMember,
+    updateMemberPassword,
+    resetAllMemberPasswords,
+    toggleMemberStatus,
+    deleteMember,
+    notify,
+  } = useApp();
   const db = useScopedDb();
   const reqFields = {
     ...DEFAULT_MEMBER_FORM_REQUIRED_FIELDS,
@@ -77,6 +91,17 @@ export const MembersPage: React.FC<MembersPageProps> = ({
   >({});
   const [editDocErrors, setEditDocErrors] = useState<Record<string, string>>({});
   const [savingEdit, setSavingEdit] = useState(false);
+  const [editCurrentPassword, setEditCurrentPassword] = useState('');
+  const [editNewPassword, setEditNewPassword] = useState('');
+  const [showEditPassword, setShowEditPassword] = useState(false);
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+  const [bulkResetOpen, setBulkResetOpen] = useState(false);
+  const [bulkResetRunning, setBulkResetRunning] = useState(false);
+  const [bulkResetResult, setBulkResetResult] = useState<{
+    updated: number;
+    skipped: number;
+    failed: { memberId: string; name: string; reason: string }[];
+  } | null>(null);
   const [confirmToggle, setConfirmToggle] = useState<Member | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Member | null>(null);
 
@@ -186,6 +211,9 @@ export const MembersPage: React.FC<MembersPageProps> = ({
     });
     setEditPendingDocs({});
     setEditDocErrors({});
+    setEditCurrentPassword('');
+    setEditNewPassword('');
+    setShowEditPassword(false);
     setEditMember(null);
   };
 
@@ -195,6 +223,9 @@ export const MembersPage: React.FC<MembersPageProps> = ({
     });
     setEditPendingDocs({});
     setEditDocErrors({});
+    setEditCurrentPassword('');
+    setEditNewPassword('');
+    setShowEditPassword(false);
     setEditMember(m);
     setEditForm({
       fullName: m.fullName,
@@ -369,6 +400,99 @@ export const MembersPage: React.FC<MembersPageProps> = ({
     };
   }, [viewMember, db]);
 
+  const getEditMemberCred = (memberId: string) =>
+    fullDb.credentials.find((c) => c.memberId === memberId);
+
+  const handleGenerateMemberPassword = () => {
+    if (!editMember) return;
+    const sorted = [...fullDb.members].sort((a, b) => a.id.localeCompare(b.id));
+    const idx = sorted.findIndex((m) => m.id === editMember.id);
+    const seq = idx >= 0 ? idx + 1 : 1;
+    setEditNewPassword(`RP-MEM-${String(seq).padStart(3, '0')}`);
+    setShowEditPassword(true);
+  };
+
+  const handleUpdateEditPassword = async () => {
+    if (!editMember || updatingPassword) return;
+    if (editNewPassword.length < 6) {
+      notify('New password must be at least 6 characters.', 'error');
+      return;
+    }
+    setUpdatingPassword(true);
+    try {
+      const res = await updateMemberPassword(
+        editMember.id,
+        editNewPassword,
+        editCurrentPassword || undefined
+      );
+      if (!res.ok) {
+        notify(res.error || 'Could not update password.', 'error');
+        return;
+      }
+      setEditNewPassword('');
+      setEditCurrentPassword('');
+    } finally {
+      setUpdatingPassword(false);
+    }
+  };
+
+  const handleBulkResetPasswords = async () => {
+    if (bulkResetRunning) return;
+    setBulkResetRunning(true);
+    setBulkResetResult(null);
+    try {
+      const res = await resetAllMemberPasswords('RP-MEM-', 1);
+      if (!res.ok) {
+        notify(res.error || 'Could not reset member passwords.', 'error');
+        return;
+      }
+      setBulkResetResult({
+        updated: res.updated,
+        skipped: res.skipped,
+        failed: res.failed,
+      });
+      notify(
+        `Updated ${res.updated} password(s). Skipped ${res.skipped} without stored current password${
+          res.failed.length ? `, ${res.failed.length} failed` : ''
+        }.`,
+        res.failed.length > 0 ? 'info' : 'success'
+      );
+    } finally {
+      setBulkResetRunning(false);
+    }
+  };
+
+  const handleExportMembersCSV = () => {
+    const credByMember = new Map(
+      fullDb.credentials.map((c) => [c.memberId, c])
+    );
+    let missingPasswords = 0;
+    const rows = filtered.map((m) => {
+      const cred = credByMember.get(m.id);
+      const password = cred?.password ?? '';
+      if (!password) missingPasswords += 1;
+      return [
+        m.fullName,
+        m.mobile,
+        m.email || cred?.email || '',
+        password,
+      ];
+    });
+    exportToCSV(
+      'members_credentials.csv',
+      ['Name', 'Number', 'Login ID', 'Password'],
+      rows
+    );
+    if (missingPasswords > 0) {
+      notify(
+        `Exported ${rows.length} member(s). ${missingPasswords} older record(s) have no stored password.`,
+        'info'
+      );
+    } else {
+      notify(`Exported ${rows.length} member(s) to CSV.`);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* Header Toolbar */}
@@ -381,14 +505,39 @@ export const MembersPage: React.FC<MembersPageProps> = ({
             {filtered.length} matching records · {db.members.length} total registered
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onAddMember}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#172E47] hover:bg-[#1E3A5A] rounded transition-colors whitespace-nowrap shrink-0"
-        >
-          <UserPlus className="w-3.5 h-3.5" />
-          Add New Member
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {session?.role === UserRole.Admin && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkResetResult(null);
+                  setBulkResetOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#172E47] bg-[#F8F6EF] border border-[#E2DAC6] hover:border-[#B99A55] rounded transition-colors whitespace-nowrap shrink-0"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Set All Passwords
+              </button>
+              <button
+                type="button"
+                onClick={handleExportMembersCSV}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#172E47] bg-[#F8F6EF] border border-[#E2DAC6] hover:border-[#B99A55] rounded transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export CSV
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={onAddMember}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#172E47] hover:bg-[#1E3A5A] rounded transition-colors whitespace-nowrap shrink-0"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            Add New Member
+          </button>
+        </div>
       </div>
 
       {/* Search & Filters */}
@@ -1099,6 +1248,84 @@ export const MembersPage: React.FC<MembersPageProps> = ({
             </div>
           </div>
 
+          {/* Login Password Management (Admin Only) */}
+          {session?.role === UserRole.Admin && editMember && (
+            <div className="pt-3 border-t border-[#EFECE4] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-semibold text-[#172E47] flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-[#8C6D2E]" />
+                  Login Password (Admin)
+                </h4>
+                <span className="text-[11px] text-[#5C6B7C]">
+                  {getEditMemberCred(editMember.id)?.password
+                    ? 'Current password is stored (direct update ready).'
+                    : 'Enter current password to update directly.'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {!getEditMemberCred(editMember.id)?.password && (
+                  <div>
+                    <label className="block font-medium text-[#172E47] mb-1">
+                      Current Password
+                    </label>
+                    <input
+                      type="text"
+                      value={editCurrentPassword}
+                      onChange={(e) => setEditCurrentPassword(e.target.value)}
+                      placeholder="Required to update Firebase Auth"
+                      className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+                    />
+                  </div>
+                )}
+                <div className={getEditMemberCred(editMember.id)?.password ? 'sm:col-span-2' : ''}>
+                  <label className="block font-medium text-[#172E47] mb-1">
+                    New Password
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <div className="relative flex-1 min-w-[180px]">
+                      <input
+                        type={showEditPassword ? 'text' : 'password'}
+                        value={editNewPassword}
+                        onChange={(e) => setEditNewPassword(e.target.value)}
+                        placeholder="Min 6 characters (e.g. RP-MEM-001)"
+                        className="w-full pl-3 pr-9 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowEditPassword((p) => !p)}
+                        title={showEditPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5C6B7C] hover:text-[#172E47]"
+                      >
+                        {showEditPassword ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleGenerateMemberPassword}
+                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-[#172E47] bg-[#F8F6EF] border border-[#E2DAC6] hover:border-[#B99A55] rounded whitespace-nowrap"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Generate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleUpdateEditPassword}
+                      disabled={updatingPassword || editNewPassword.length < 6}
+                      className="px-3 py-2 text-xs font-medium text-white bg-[#8C6D2E] hover:bg-[#7A5E26] rounded whitespace-nowrap disabled:opacity-60"
+                    >
+                      {updatingPassword ? 'Updating…' : 'Update Password'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-3 border-t border-[#EFECE4]">
             <button
               type="button"
@@ -1117,6 +1344,83 @@ export const MembersPage: React.FC<MembersPageProps> = ({
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={bulkResetOpen}
+        onClose={() => {
+          if (!bulkResetRunning) setBulkResetOpen(false);
+        }}
+        title="Set All Member Passwords (Starting RP-MEM-001)"
+        size="md"
+      >
+        <div className="space-y-4 text-xs text-[#172E47]">
+          <p className="text-[#5C6B7C]">
+            Assigns sequential passwords starting from{' '}
+            <strong className="font-mono text-[#172E47]">RP-MEM-001</strong>,{' '}
+            <strong className="font-mono text-[#172E47]">RP-MEM-002</strong>, … (sorted by
+            Member ID) in both Firebase Authentication and the stored credential register.
+          </p>
+          <div className="p-3 bg-[#FAF6ED] border border-[#E2DAC6] rounded text-[#5C6B7C]">
+            <p className="font-medium text-[#172E47] mb-1">Important (Firebase Auth):</p>
+            <p>
+              Because this app uses client-side Firebase Authentication, only members whose{' '}
+              <strong>current password is already stored</strong> can be updated directly (
+              <strong>
+                {
+                  fullDb.members.filter(
+                    (m) =>
+                      Boolean(
+                        fullDb.credentials.find((c) => c.memberId === m.id)?.password
+                      )
+                  ).length
+                }
+              </strong>{' '}
+              of <strong>{fullDb.members.length}</strong> members). Older members without a
+              stored password will be skipped — you can update them individually in Edit Member
+              by entering their current password.
+            </p>
+          </div>
+
+          {bulkResetResult && (
+            <div className="p-3 bg-[#F8F6EF] border border-[#E2DAC6] rounded space-y-1.5">
+              <p className="font-semibold text-[#172E47]">Result</p>
+              <p className="text-[#166534]">Updated: {bulkResetResult.updated}</p>
+              <p className="text-[#8C6D2E]">
+                Skipped (no stored current password): {bulkResetResult.skipped}
+              </p>
+              {bulkResetResult.failed.length > 0 && (
+                <div className="text-[#991B1B] space-y-0.5 pt-1">
+                  <p>Failed: {bulkResetResult.failed.length}</p>
+                  {bulkResetResult.failed.map((f) => (
+                    <p key={f.memberId} className="text-[11px] font-mono">
+                      {f.memberId} ({f.name}): {f.reason}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#EFECE4]">
+            <button
+              type="button"
+              disabled={bulkResetRunning}
+              onClick={() => setBulkResetOpen(false)}
+              className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47] disabled:opacity-60"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              disabled={bulkResetRunning || fullDb.members.length === 0}
+              onClick={handleBulkResetPasswords}
+              className="px-4 py-2 bg-[#172E47] text-white rounded hover:bg-[#1E3A5A] disabled:opacity-60"
+            >
+              {bulkResetRunning ? 'Updating Passwords…' : 'Set All Passwords'}
+            </button>
+          </div>
+        </div>
       </Modal>
 
       <ConfirmDialog
