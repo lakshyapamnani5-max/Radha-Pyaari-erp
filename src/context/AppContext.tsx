@@ -227,6 +227,15 @@ interface AppContextValue {
   markRDInstallmentMissed: (rdId: string, installmentNumber: number) => void;
   deleteRDInstallment: (rdId: string, installmentNumber: number) => void;
 
+  // Account Closing & Restore
+  closeAccount: (input: {
+    kind: 'SB' | 'MD' | 'FD' | 'RD';
+    accountId: string;
+    closureAmount: number;
+    remarks?: string;
+  }) => { ok: boolean; error?: string; txn?: TransactionRecord };
+  restoreAccount: (kind: 'SB' | 'MD' | 'FD' | 'RD', accountId: string) => void;
+
   // Transactions
   reverseTransaction: (transactionId: string, reason: string) => { ok: boolean; error?: string; reversal?: TransactionRecord };
 
@@ -2307,6 +2316,239 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitDb, notify]
   );
 
+  const closeAccount = useCallback(
+    (input: {
+      kind: 'SB' | 'MD' | 'FD' | 'RD';
+      accountId: string;
+      closureAmount: number;
+      remarks?: string;
+    }) => {
+      const amt = Math.round((Number(input.closureAmount) || 0) * 100) / 100;
+      if (amt < 0) return { ok: false, error: 'Closure amount cannot be negative.' };
+
+      const nowDate = todayISO();
+      let memberId = '';
+      let accountNumber = '';
+
+      if (input.kind === 'SB') {
+        const acc = dbRef.current.savingsAccounts.find((a) => a.id === input.accountId);
+        if (!acc) return { ok: false, error: 'Savings account not found.' };
+        memberId = acc.memberId;
+        accountNumber = acc.accountNumber;
+      } else if (input.kind === 'MD') {
+        const acc = dbRef.current.mdAccounts.find((a) => a.id === input.accountId);
+        if (!acc) return { ok: false, error: 'MD account not found.' };
+        memberId = acc.memberId;
+        accountNumber = acc.accountNumber;
+      } else if (input.kind === 'FD') {
+        const acc = dbRef.current.fdAccounts.find((a) => a.id === input.accountId);
+        if (!acc) return { ok: false, error: 'FD account not found.' };
+        memberId = acc.memberId;
+        accountNumber = acc.accountNumber;
+      } else {
+        const acc = dbRef.current.rdAccounts.find((a) => a.id === input.accountId);
+        if (!acc) return { ok: false, error: 'RD account not found.' };
+        memberId = acc.memberId;
+        accountNumber = acc.accountNumber;
+      }
+
+      const member = dbRef.current.members.find((m) => m.id === memberId);
+      let txn: TransactionRecord | undefined;
+      if (amt > 0) {
+        const { ref, nextCounter } = nextTxnRef(dbRef.current);
+        txn = {
+          id: `txn-${Date.now()}`,
+          referenceNo: ref,
+          memberId,
+          memberName: member?.fullName ?? memberId,
+          accountNumber,
+          accountType: input.kind,
+          type:
+            input.kind === 'FD'
+              ? TransactionType.FDClosure
+              : TransactionType.SavingsWithdrawal,
+          direction: 'debit',
+          amount: amt,
+          balanceAfter: 0,
+          dateTime: new Date().toISOString(),
+          status: TransactionStatus.Completed,
+          processedBy: session?.name ?? 'Admin',
+          processedById: session?.userId ?? 'ADMIN',
+          remarks: input.remarks?.trim() || `${input.kind} Account Closed`,
+        };
+
+        commitDb((prev) => {
+          const tSeq = prev.transactions.some((t) => t.referenceNo === txn!.referenceNo)
+            ? nextTxnRef(prev)
+            : { ref: txn!.referenceNo, nextCounter };
+          const mergedTxn = { ...txn!, referenceNo: tSeq.ref };
+          return {
+            ...prev,
+            savingsAccounts:
+              input.kind === 'SB'
+                ? prev.savingsAccounts.map((a) =>
+                    a.id === input.accountId
+                      ? {
+                          ...a,
+                          status: AccountStatus.Closed,
+                          closedDate: nowDate,
+                          closureAmount: amt,
+                          closureRemarks: input.remarks?.trim() || undefined,
+                        }
+                      : a
+                  )
+                : prev.savingsAccounts,
+            mdAccounts:
+              input.kind === 'MD'
+                ? prev.mdAccounts.map((a) =>
+                    a.id === input.accountId
+                      ? {
+                          ...a,
+                          status: AccountStatus.Closed,
+                          closedDate: nowDate,
+                          closureAmount: amt,
+                          closureRemarks: input.remarks?.trim() || undefined,
+                        }
+                      : a
+                  )
+                : prev.mdAccounts,
+            fdAccounts:
+              input.kind === 'FD'
+                ? prev.fdAccounts.map((a) =>
+                    a.id === input.accountId
+                      ? {
+                          ...a,
+                          status: AccountStatus.Closed,
+                          closedDate: nowDate,
+                          closureAmount: amt,
+                          closureRemarks: input.remarks?.trim() || undefined,
+                        }
+                      : a
+                  )
+                : prev.fdAccounts,
+            rdAccounts:
+              input.kind === 'RD'
+                ? prev.rdAccounts.map((a) =>
+                    a.id === input.accountId
+                      ? {
+                          ...a,
+                          status: AccountStatus.Closed,
+                          closedDate: nowDate,
+                          closureAmount: amt,
+                          closureRemarks: input.remarks?.trim() || undefined,
+                        }
+                      : a
+                  )
+                : prev.rdAccounts,
+            transactions: [mergedTxn, ...prev.transactions],
+            counters: {
+              ...prev.counters,
+              txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
+            },
+          };
+        });
+      } else {
+        commitDb((prev) => ({
+          ...prev,
+          savingsAccounts:
+            input.kind === 'SB'
+              ? prev.savingsAccounts.map((a) =>
+                  a.id === input.accountId
+                    ? {
+                        ...a,
+                        status: AccountStatus.Closed,
+                        closedDate: nowDate,
+                        closureAmount: 0,
+                        closureRemarks: input.remarks?.trim() || undefined,
+                      }
+                    : a
+                )
+              : prev.savingsAccounts,
+          mdAccounts:
+            input.kind === 'MD'
+              ? prev.mdAccounts.map((a) =>
+                  a.id === input.accountId
+                    ? {
+                        ...a,
+                        status: AccountStatus.Closed,
+                        closedDate: nowDate,
+                        closureAmount: 0,
+                        closureRemarks: input.remarks?.trim() || undefined,
+                      }
+                    : a
+                )
+              : prev.mdAccounts,
+          fdAccounts:
+            input.kind === 'FD'
+              ? prev.fdAccounts.map((a) =>
+                  a.id === input.accountId
+                    ? {
+                        ...a,
+                        status: AccountStatus.Closed,
+                        closedDate: nowDate,
+                        closureAmount: 0,
+                        closureRemarks: input.remarks?.trim() || undefined,
+                      }
+                    : a
+                )
+              : prev.fdAccounts,
+          rdAccounts:
+            input.kind === 'RD'
+              ? prev.rdAccounts.map((a) =>
+                  a.id === input.accountId
+                    ? {
+                        ...a,
+                        status: AccountStatus.Closed,
+                        closedDate: nowDate,
+                        closureAmount: 0,
+                        closureRemarks: input.remarks?.trim() || undefined,
+                      }
+                    : a
+                )
+              : prev.rdAccounts,
+        }));
+      }
+
+      notify(`Account ${accountNumber} closed at ₹${amt.toLocaleString('en-IN')}.`);
+      return { ok: true, txn };
+    },
+    [commitDb, notify, session]
+  );
+
+  const restoreAccount = useCallback(
+    (kind: 'SB' | 'MD' | 'FD' | 'RD', accountId: string) => {
+      commitDb((prev) => ({
+        ...prev,
+        savingsAccounts:
+          kind === 'SB'
+            ? prev.savingsAccounts.map((a) =>
+                a.id === accountId ? { ...a, status: AccountStatus.Active } : a
+              )
+            : prev.savingsAccounts,
+        mdAccounts:
+          kind === 'MD'
+            ? prev.mdAccounts.map((a) =>
+                a.id === accountId ? { ...a, status: AccountStatus.Active } : a
+              )
+            : prev.mdAccounts,
+        fdAccounts:
+          kind === 'FD'
+            ? prev.fdAccounts.map((a) =>
+                a.id === accountId ? { ...a, status: AccountStatus.Active } : a
+              )
+            : prev.fdAccounts,
+        rdAccounts:
+          kind === 'RD'
+            ? prev.rdAccounts.map((a) =>
+                a.id === accountId ? { ...a, status: AccountStatus.Active } : a
+              )
+            : prev.rdAccounts,
+      }));
+      notify('Account restored to Active.');
+    },
+    [commitDb, notify]
+  );
+
   // TRANSACTIONS — IMMUTABLE LEDGER WITH REVERSALS ONLY
   const reverseTransaction = useCallback(
     (transactionId: string, reason: string) => {
@@ -2504,6 +2746,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         collectRDInstallment,
         markRDInstallmentMissed,
         deleteRDInstallment,
+        closeAccount,
+        restoreAccount,
         reverseTransaction,
         updateSettings,
         clearAllTransactions,

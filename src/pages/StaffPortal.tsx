@@ -82,7 +82,15 @@ export const StaffPortal: React.FC = () => {
       mode="staff"
       activeSection={section}
       onNavigate={(next) => {
-        if (next === 'dashboard' || next === 'staff' || next === 'settings' || next === 'reports') return;
+        if (
+          next === 'dashboard' ||
+          next === 'staff' ||
+          next === 'settings' ||
+          next === 'reports' ||
+          next === 'closing' ||
+          next === 'restore'
+        )
+          return;
         if (next !== 'savings-open') setPreselectedMemberId(undefined);
         setSection(next);
       }}

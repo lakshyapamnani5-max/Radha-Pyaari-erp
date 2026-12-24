@@ -17,6 +17,8 @@ import {
   X,
   Calendar,
   Briefcase,
+  ArchiveX,
+  RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { BrandLogo } from '../common/BrandLogo';
@@ -36,6 +38,8 @@ export type AdminSection =
   | 'transactions'
   | 'staff'
   | 'loans'
+  | 'closing'
+  | 'restore'
   | 'reports'
   | 'settings';
 
@@ -55,6 +59,8 @@ const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string }> 
   transactions: { title: 'Transactions', breadcrumb: 'Transactions' },
   staff: { title: 'Field Staff & Agents', breadcrumb: 'Staff' },
   loans: { title: 'Loans', breadcrumb: 'Loans' },
+  closing: { title: 'Closing Accounts', breadcrumb: 'Accounts / Closing Accounts' },
+  restore: { title: 'Restore Accounts', breadcrumb: 'Accounts / Restore Accounts' },
   reports: { title: 'Reports', breadcrumb: 'Reports' },
   settings: { title: 'Settings', breadcrumb: 'Settings' },
 };
@@ -303,6 +309,28 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           <BadgeIndianRupee className="w-4 h-4 shrink-0" />
           <span className="truncate">Loans</span>
         </button>
+
+        {!isStaffMode && (
+          <>
+            <button
+              type="button"
+              onClick={() => handleSelect('closing')}
+              className={navItemClass(activeSection === 'closing')}
+            >
+              <ArchiveX className="w-4 h-4 shrink-0" />
+              <span className="truncate">Closing Accounts</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelect('restore')}
+              className={navItemClass(activeSection === 'restore')}
+            >
+              <RotateCcw className="w-4 h-4 shrink-0" />
+              <span className="truncate">Restore Accounts</span>
+            </button>
+          </>
+        )}
 
         {!isStaffMode && (
           <button

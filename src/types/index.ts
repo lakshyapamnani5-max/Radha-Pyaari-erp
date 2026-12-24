@@ -202,6 +202,9 @@ export interface SavingsAccount {
   lienPayments?: LienPaymentRecord[];
   monthlyClosingBalances?: Record<string, number>; // Keyed by 'YYYY-MM'
   interestCredits?: SavingsInterestCreditRecord[];
+  closedDate?: string;
+  closureAmount?: number;
+  closureRemarks?: string;
   openedById?: string;
   openedByName?: string;
   createdAt: string;
@@ -222,6 +225,9 @@ export interface MDAccount {
   status: AccountStatus;
   lastCollectionDate?: string;
   remarks?: string;
+  closedDate?: string;
+  closureAmount?: number;
+  closureRemarks?: string;
   openedById?: string;
   openedByName?: string;
   createdAt: string;
@@ -273,6 +279,9 @@ export interface RDAccount {
   penaltyPaid: number;
   installments: RDInstallment[];
   status: AccountStatus;
+  closedDate?: string;
+  closureAmount?: number;
+  closureRemarks?: string;
   openedById?: string;
   openedByName?: string;
   createdAt: string;
