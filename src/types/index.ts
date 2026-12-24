@@ -332,6 +332,7 @@ export interface AppSettings {
   savingsInterestRate: number;
   seniorCitizenSavingsInterestRate?: number;
   savingsLienInterestRate?: number; // % per month
+  fdSeniorCitizenBonus?: number; // Extra % p.a. for Senior Citizen FDs
   mdInterestRate: number;
   rdInterestRate: number;
   rdPenaltyPerMissedMonth: number;

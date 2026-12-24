@@ -31,6 +31,7 @@ export const SettingsPage: React.FC = () => {
       db.settings.seniorCitizenSavingsInterestRate ?? db.settings.savingsInterestRate
     ),
     savingsLienInterestRate: String(db.settings.savingsLienInterestRate ?? 18),
+    fdSeniorCitizenBonus: String(db.settings.fdSeniorCitizenBonus ?? 0.5),
     mdInterestRate: String(db.settings.mdInterestRate),
     rdInterestRate: String(db.settings.rdInterestRate),
     rdPenaltyPerMissedMonth: String(db.settings.rdPenaltyPerMissedMonth),
@@ -53,6 +54,7 @@ export const SettingsPage: React.FC = () => {
       savingsInterestRate: Number(form.savingsInterestRate) || 0,
       seniorCitizenSavingsInterestRate: Number(form.seniorCitizenSavingsInterestRate) || 0,
       savingsLienInterestRate: Number(form.savingsLienInterestRate) || 0,
+      fdSeniorCitizenBonus: Number(form.fdSeniorCitizenBonus) || 0,
       mdInterestRate: Number(form.mdInterestRate) || 0,
       rdInterestRate: Number(form.rdInterestRate) || 0,
       rdPenaltyPerMissedMonth: Number(form.rdPenaltyPerMissedMonth) || 0,
@@ -236,7 +238,24 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <div className="pt-2">
-            <p className="font-medium text-[#172E47] mb-2">FD Schemes (Example Rates)</p>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <p className="font-medium text-[#172E47]">FD Schemes (Example Rates)</p>
+              <div className="flex items-center gap-2">
+                <label className="text-[11px] font-medium text-[#5C6B7C]">
+                  FD Senior Citizen Extra (% p.a.):
+                </label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0"
+                  value={form.fdSeniorCitizenBonus}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, fdSeniorCitizenBonus: e.target.value }))
+                  }
+                  className="w-20 px-2 py-1 bg-white border border-[#D8D1C0] rounded font-mono text-xs"
+                />
+              </div>
+            </div>
             <div className="space-y-2">
               {schemes.map((s, idx) => (
                 <div

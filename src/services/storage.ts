@@ -120,6 +120,7 @@ export function createDefaultSettings(): AppSettings {
     savingsInterestRate: 4.5,
     seniorCitizenSavingsInterestRate: 5.0,
     savingsLienInterestRate: 18,
+    fdSeniorCitizenBonus: 0.5,
     mdInterestRate: 6.25,
     rdInterestRate: 7.25,
     rdPenaltyPerMissedMonth: 50,

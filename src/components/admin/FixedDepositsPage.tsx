@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Printer, RefreshCw, XCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { AccountStatus, FDAccount, InterestPayoutType, PaymentMode } from '../../types';
+import { AccountStatus, FDAccount, InterestPayoutType, MemberCategory, PaymentMode } from '../../types';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import { formatDate, formatINR, todayISO } from '../../services/format';
 import { calculateFDInterestEarned, calculateFDMaturity } from '../../services/storage';
@@ -30,6 +30,16 @@ export const FixedDepositsPage: React.FC = () => {
   const [payoutType, setPayoutType] = useState<InterestPayoutType>(InterestPayoutType.Cumulative);
   const [autoRenew, setAutoRenew] = useState(false);
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('Cash');
+  const [fdCategory, setFdCategory] = useState<MemberCategory>(MemberCategory.General);
+
+  useEffect(() => {
+    const m = db.members.find((mem) => mem.id === memberId);
+    if (m?.memberCategory) {
+      setFdCategory(m.memberCategory);
+    } else {
+      setFdCategory(MemberCategory.General);
+    }
+  }, [memberId, db.members]);
 
   const [closureTarget, setClosureTarget] = useState<FDAccount | null>(null);
   const [closureAmount, setClosureAmount] = useState('');
@@ -38,12 +48,19 @@ export const FixedDepositsPage: React.FC = () => {
 
   const activeScheme =
     db.settings.fdSchemes.find((s) => s.id === schemeId) ?? db.settings.fdSchemes[0];
+  const seniorBonus = db.settings.fdSeniorCitizenBonus ?? 0.5;
+  const effectiveRate = activeScheme
+    ? Math.round(
+        (activeScheme.rate + (fdCategory === MemberCategory.SeniorCitizen ? seniorBonus : 0)) *
+          100
+      ) / 100
+    : 0;
   const calcPrincipal = Number(principal) || 0;
   const calcMaturity = activeScheme
-    ? calculateFDMaturity(calcPrincipal, activeScheme.rate, activeScheme.tenureMonths, payoutType)
+    ? calculateFDMaturity(calcPrincipal, effectiveRate, activeScheme.tenureMonths, payoutType)
     : calcPrincipal;
   const calcInterest = activeScheme
-    ? calculateFDInterestEarned(calcPrincipal, activeScheme.rate, activeScheme.tenureMonths, payoutType)
+    ? calculateFDInterestEarned(calcPrincipal, effectiveRate, activeScheme.tenureMonths, payoutType)
     : 0;
 
   const handleOpenFD = (e: React.FormEvent) => {
@@ -58,9 +75,12 @@ export const FixedDepositsPage: React.FC = () => {
     }
     const { fd, txn } = openFDAccount({
       memberId,
-      schemeName: activeScheme.name,
+      schemeName:
+        fdCategory === MemberCategory.SeniorCitizen
+          ? `${activeScheme.name} (Senior Citizen)`
+          : activeScheme.name,
       principalAmount: calcPrincipal,
-      interestRate: activeScheme.rate,
+      interestRate: effectiveRate,
       tenureMonths: activeScheme.tenureMonths,
       openingDate,
       payoutType,
@@ -296,7 +316,22 @@ export const FixedDepositsPage: React.FC = () => {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block font-medium text-[#172E47] mb-1">FD Scheme (Demo Rate)</label>
+              <label className="block font-medium text-[#172E47] mb-1">Member Category *</label>
+              <select
+                value={fdCategory}
+                onChange={(e) => setFdCategory(e.target.value as MemberCategory)}
+                className="w-full px-3 py-2 bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+              >
+                <option value={MemberCategory.General}>General</option>
+                <option value={MemberCategory.SeniorCitizen}>
+                  Senior Citizen (+{seniorBonus}% p.a.)
+                </option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                FD Scheme ({effectiveRate}% p.a.)
+              </label>
               <select
                 value={schemeId}
                 onChange={(e) => setSchemeId(e.target.value)}
