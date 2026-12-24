@@ -77,6 +77,7 @@ export const TransactionsPage: React.FC = () => {
         { label: 'Member Name', value: t.memberName, emphasis: true },
         { label: 'Account Number', value: t.accountNumber, mono: true },
         { label: 'Account Category', value: t.accountType },
+        { label: 'Payment Mode', value: t.paymentMode ?? 'Cash' },
         ...(t.lienPrincipalPaid !== undefined
           ? [
               {
@@ -261,6 +262,11 @@ export const TransactionsPage: React.FC = () => {
                           <ArrowUpRight className="w-3.5 h-3.5 text-[#991B1B]" />
                         )}
                         {t.type}
+                        {t.paymentMode && (
+                          <span className="ml-1 px-1.5 py-0.5 text-[10px] font-medium rounded bg-[#F4EBD7] text-[#8C6D2E]">
+                            {t.paymentMode}
+                          </span>
+                        )}
                       </span>
                       {t.lienPrincipalPaid !== undefined && (
                         <p className="text-[10.5px] font-mono text-[#8C6D2E] mt-0.5">

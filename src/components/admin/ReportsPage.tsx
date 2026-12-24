@@ -1,19 +1,133 @@
-import React, { useState } from 'react';
-import { Download, Printer } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Download, Printer, FileSpreadsheet } from 'lucide-react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { AccountStatus, MemberStatus, TransactionStatus, UserRole } from '../../types';
-import { exportToCSV, formatDate, formatINR } from '../../services/format';
+import { exportToCSV, formatDate, formatINR, todayISO } from '../../services/format';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 
 const CHART_COLORS = ['#172E47', '#B99A55', '#2D594A', '#6E3B3B'];
 
 export const ReportsPage: React.FC = () => {
-  const { session } = useApp();
+  const { db: fullDb, session } = useApp();
   const db = useScopedDb();
   const isAdmin = session?.role === UserRole.Admin;
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
+
+  // Agent-Wise Daily Sheet state
+  const [sheetDate, setSheetDate] = useState(todayISO());
+  const [selectedAgentId, setSelectedAgentId] = useState<string>(
+    isAdmin ? fullDb.staff[0]?.id ?? 'ALL' : session?.userId ?? 'ALL'
+  );
+
+  const activeAgentLabel = useMemo(() => {
+    if (!isAdmin) return `${session?.name ?? 'Agent'} (${session?.userId ?? 'STAFF'})`;
+    if (selectedAgentId === 'ALL') return 'All Agents & Branch Counter';
+    if (selectedAgentId === 'ADMIN') return 'Admin Branch Counter (ADMIN)';
+    const st = fullDb.staff.find((s) => s.id === selectedAgentId);
+    return st ? `${st.fullName} (${st.id})` : selectedAgentId;
+  }, [isAdmin, selectedAgentId, fullDb.staff, session]);
+
+  const dailySheetRows = useMemo(() => {
+    const memberById = new Map(fullDb.members.map((m) => [m.id, m]));
+    return db.transactions
+      .filter((t) => {
+        if (t.status !== TransactionStatus.Completed || t.direction !== 'credit') return false;
+        if (!t.dateTime.startsWith(sheetDate)) return false;
+        if (!isAdmin) {
+          return t.processedById === session?.userId || (!t.processedById && t.processedBy === session?.name);
+        }
+        if (selectedAgentId === 'ALL') return true;
+        if (selectedAgentId === 'ADMIN') {
+          return !t.processedById || t.processedById === 'ADMIN';
+        }
+        return t.processedById === selectedAgentId;
+      })
+      .map((t) => {
+        const mem = memberById.get(t.memberId);
+        const isUpi = t.paymentMode === 'GPay / UPI';
+        return {
+          txn: t,
+          memberId: t.memberId,
+          accountLabel: `${t.accountType} · ${t.accountNumber}`,
+          memberName: t.memberName,
+          phone: mem?.mobile || '—',
+          cashAmount: isUpi ? 0 : t.amount,
+          upiAmount: isUpi ? t.amount : 0,
+        };
+      });
+  }, [db.transactions, fullDb.members, sheetDate, isAdmin, selectedAgentId, session]);
+
+  const sheetTotals = useMemo(() => {
+    const totalCash = dailySheetRows.reduce((s, r) => s + r.cashAmount, 0);
+    const totalUpi = dailySheetRows.reduce((s, r) => s + r.upiAmount, 0);
+    return {
+      totalCash,
+      totalUpi,
+      grandTotal: totalCash + totalUpi,
+    };
+  }, [dailySheetRows]);
+
+  const printAgentDailySheet = () => {
+    setPrintDoc({
+      title: 'Agent-Wise Daily Collection Sheet',
+      subtitle: `${activeAgentLabel} · ${formatDate(sheetDate)}`,
+      amountHighlight: {
+        label: 'Total Daily Collection',
+        value: formatINR(sheetTotals.grandTotal, true),
+      },
+      rows: [
+        { label: 'Agent Name', value: activeAgentLabel, emphasis: true },
+        { label: 'Collection Date', value: formatDate(sheetDate), emphasis: true },
+        { label: 'Total Cash Collected', value: formatINR(sheetTotals.totalCash, true), mono: true },
+        { label: 'Total GPay / UPI Collected', value: formatINR(sheetTotals.totalUpi, true), mono: true },
+        { label: 'Total Receipts', value: String(dailySheetRows.length), mono: true },
+      ],
+      table: {
+        headers: ['Member ID', 'Account / Type', 'Member Name', 'Phone', 'Cash Amount', 'UPI / GPay'],
+        rows: [
+          ...dailySheetRows.map((r) => ({
+            cells: [
+              r.memberId,
+              r.accountLabel,
+              r.memberName,
+              r.phone,
+              r.cashAmount > 0 ? formatINR(r.cashAmount, true) : '—',
+              r.upiAmount > 0 ? formatINR(r.upiAmount, true) : '—',
+            ],
+            rightAlign: [4, 5],
+          })),
+          {
+            cells: [
+              'TOTAL',
+              '',
+              `${dailySheetRows.length} collections`,
+              '',
+              formatINR(sheetTotals.totalCash, true),
+              formatINR(sheetTotals.totalUpi, true),
+            ],
+            rightAlign: [4, 5],
+          },
+        ],
+      },
+      onExportCSV: () =>
+        exportToCSV(
+          `daily_sheet_${selectedAgentId}_${sheetDate}.csv`,
+          ['Agent', 'Date', 'Member ID', 'Account / Type', 'Member Name', 'Phone', 'Cash Amount', 'UPI / GPay'],
+          dailySheetRows.map((r) => [
+            activeAgentLabel,
+            sheetDate,
+            r.memberId,
+            r.accountLabel,
+            r.memberName,
+            r.phone,
+            r.cashAmount,
+            r.upiAmount,
+          ])
+        ),
+    });
+  };
 
   const totalSB = db.savingsAccounts
     .filter((a) => a.status !== AccountStatus.Closed)
@@ -171,6 +285,131 @@ export const ReportsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Agent-Wise Daily Collection Sheet */}
+      <div className="bg-white border border-[#E2DAC6] rounded-md p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFECE4]">
+          <div>
+            <h3 className="font-serif-heading text-base font-semibold text-[#172E47] flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-[#B99A55]" />
+              Agent-Wise Daily Collection Sheet
+            </h3>
+            <p className="text-xs text-[#5C6B7C] mt-0.5">
+              Cash & GPay / UPI breakdown by agent and date with printable PDF sheet
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {isAdmin && (
+              <select
+                value={selectedAgentId}
+                onChange={(e) => setSelectedAgentId(e.target.value)}
+                className="px-3 py-2 text-xs bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+              >
+                <option value="ALL">All Agents & Branch</option>
+                <option value="ADMIN">Admin Branch Counter</option>
+                {fullDb.staff.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.fullName} ({s.id})
+                  </option>
+                ))}
+              </select>
+            )}
+            <input
+              type="date"
+              value={sheetDate}
+              onChange={(e) => setSheetDate(e.target.value)}
+              className="px-3 py-2 text-xs bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+            />
+            <button
+              type="button"
+              onClick={printAgentDailySheet}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#172E47] hover:bg-[#1E3A5A] rounded"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Print / Save PDF Sheet
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="p-3 bg-[#F8F6EF] border border-[#E2DAC6] rounded">
+            <p className="text-[#5C6B7C]">Total Cash</p>
+            <p className="font-mono text-base font-semibold text-[#172E47] mt-0.5 tabular-nums">
+              {formatINR(sheetTotals.totalCash, true)}
+            </p>
+          </div>
+          <div className="p-3 bg-[#F8F6EF] border border-[#E2DAC6] rounded">
+            <p className="text-[#5C6B7C]">Total GPay / UPI</p>
+            <p className="font-mono text-base font-semibold text-[#166534] mt-0.5 tabular-nums">
+              {formatINR(sheetTotals.totalUpi, true)}
+            </p>
+          </div>
+          <div className="p-3 bg-[#F4EBD7]/60 border border-[#D8C7A0] rounded">
+            <p className="text-[#5C6B7C]">Grand Total ({dailySheetRows.length} entries)</p>
+            <p className="font-mono text-base font-bold text-[#8C6D2E] mt-0.5 tabular-nums">
+              {formatINR(sheetTotals.grandTotal, true)}
+            </p>
+          </div>
+        </div>
+
+        {dailySheetRows.length === 0 ? (
+          <p className="py-6 text-center text-xs text-[#5C6B7C]">
+            No collections recorded for {activeAgentLabel} on {formatDate(sheetDate)}.
+          </p>
+        ) : (
+          <div className="overflow-x-auto border border-[#E2DAC6] rounded">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#F8F6EF] border-b border-[#E2DAC6] text-[11px] font-semibold text-[#5C6B7C]">
+                  <th className="px-3 py-2">Member ID</th>
+                  <th className="px-3 py-2">Type / Account</th>
+                  <th className="px-3 py-2">Member Name</th>
+                  <th className="px-3 py-2">Phone</th>
+                  <th className="px-3 py-2 text-right">Cash Amount</th>
+                  <th className="px-3 py-2 text-right">UPI / GPay</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFECE4]">
+                {dailySheetRows.map((r) => (
+                  <tr key={r.txn.id} className="hover:bg-[#F8F6EF]/50">
+                    <td className="px-3 py-2 font-mono text-[#172E47] whitespace-nowrap">
+                      {r.memberId}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[#5C6B7C] whitespace-nowrap">
+                      {r.accountLabel}
+                    </td>
+                    <td className="px-3 py-2 font-medium text-[#172E47] whitespace-nowrap">
+                      {r.memberName}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[#5C6B7C] whitespace-nowrap">
+                      {r.phone}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono text-[#172E47] tabular-nums whitespace-nowrap">
+                      {r.cashAmount > 0 ? formatINR(r.cashAmount, true) : '—'}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono text-[#166534] tabular-nums whitespace-nowrap">
+                      {r.upiAmount > 0 ? formatINR(r.upiAmount, true) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-[#F4EBD7]/70 border-t-2 border-[#D8C7A0] font-semibold text-[#172E47]">
+                  <td colSpan={4} className="px-3 py-2 text-right">
+                    Total:
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums">
+                    {formatINR(sheetTotals.totalCash, true)}
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono text-[#166534] tabular-nums">
+                    {formatINR(sheetTotals.totalUpi, true)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </div>
+
       {/* Downloadable Registers */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
@@ -286,13 +525,14 @@ export const ReportsPage: React.FC = () => {
             onExport: () =>
               exportToCSV(
                 'full_ledger.csv',
-                ['Ref', 'Date', 'Member', 'Account', 'Type', 'Direction', 'Amount', 'Status'],
+                ['Ref', 'Date', 'Member', 'Account', 'Type', 'Payment Mode', 'Direction', 'Amount', 'Status'],
                 db.transactions.map((t) => [
                   t.referenceNo,
                   t.dateTime,
                   t.memberName,
                   t.accountNumber,
                   t.type,
+                  t.paymentMode ?? 'Cash',
                   t.direction,
                   t.amount,
                   t.status,

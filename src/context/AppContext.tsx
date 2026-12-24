@@ -12,6 +12,7 @@ import {
   Member,
   MemberCategory,
   MemberStatus,
+  PaymentMode,
   RDAccount,
   SavingsAccount,
   SavingsInterestCreditRecord,
@@ -146,8 +147,14 @@ interface AppContextValue {
     initialDeposit: number;
     status: AccountStatus;
     remarks?: string;
+    paymentMode?: PaymentMode;
   }) => { account: SavingsAccount; transaction?: TransactionRecord };
-  savingsDeposit: (accountId: string, amount: number, remarks?: string) => TransactionRecord | null;
+  savingsDeposit: (
+    accountId: string,
+    amount: number,
+    remarks?: string,
+    paymentMode?: PaymentMode
+  ) => TransactionRecord | null;
   savingsWithdraw: (accountId: string, amount: number, remarks?: string) => { ok: boolean; error?: string; txn?: TransactionRecord };
   updateSavingsStatus: (accountId: string, status: AccountStatus, remarks?: string) => void;
   updateSavingsLien: (accountId: string, lienAmount: number, remarks?: string) => { ok: boolean; error?: string };
@@ -156,6 +163,7 @@ interface AppContextValue {
     principalPaid: number;
     interestPaid: number;
     remarks?: string;
+    paymentMode?: PaymentMode;
   }) => { ok: boolean; error?: string; txn?: TransactionRecord };
   saveSavingsMonthlyClosings: (accountId: string) => void;
   approveSavingsInterestCredit: (input: {
@@ -176,7 +184,12 @@ interface AppContextValue {
     tenureMonths: number;
     remarks?: string;
   }) => MDAccount;
-  recordMDCollection: (mdId: string, amount: number, remarks?: string) => TransactionRecord | null;
+  recordMDCollection: (
+    mdId: string,
+    amount: number,
+    remarks?: string,
+    paymentMode?: PaymentMode
+  ) => TransactionRecord | null;
   updateMDStatus: (mdId: string, status: AccountStatus) => void;
   deleteMDAccount: (mdId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
 
@@ -190,6 +203,7 @@ interface AppContextValue {
     openingDate: string;
     payoutType: InterestPayoutType;
     autoRenew: boolean;
+    paymentMode?: PaymentMode;
   }) => { fd: FDAccount; txn: TransactionRecord };
   renewFD: (fdId: string) => FDAccount | null;
   closeFDPremature: (fdId: string, closureAmount: number, remarks?: string) => TransactionRecord | null;
@@ -201,8 +215,14 @@ interface AppContextValue {
     interestRate: number;
     tenureMonths: number;
     startDate: string;
+    paymentMode?: PaymentMode;
   }) => { rd: RDAccount; txn: TransactionRecord };
-  collectRDInstallment: (rdId: string, installmentNumber: number, applyPenalty: boolean) => TransactionRecord | null;
+  collectRDInstallment: (
+    rdId: string,
+    installmentNumber: number,
+    applyPenalty: boolean,
+    paymentMode?: PaymentMode
+  ) => TransactionRecord | null;
   markRDInstallmentMissed: (rdId: string, installmentNumber: number) => void;
 
   // Transactions
@@ -1206,6 +1226,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       initialDeposit: number;
       status: AccountStatus;
       remarks?: string;
+      paymentMode?: PaymentMode;
     }) => {
       const member = db.members.find((m) => m.id === input.memberId);
       const { accountNumber, nextCounter } = nextAccountNumber(db, 'savings');
@@ -1240,6 +1261,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           type: TransactionType.SavingsDeposit,
           direction: 'credit',
           amount: input.initialDeposit,
+          paymentMode: input.paymentMode ?? 'Cash',
           balanceAfter: input.initialDeposit,
           dateTime: new Date().toISOString(),
           status: TransactionStatus.Completed,
@@ -1293,7 +1315,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const savingsDeposit = useCallback(
-    (accountId: string, amount: number, remarks?: string): TransactionRecord | null => {
+    (
+      accountId: string,
+      amount: number,
+      remarks?: string,
+      paymentMode: PaymentMode = 'Cash'
+    ): TransactionRecord | null => {
       const acc = db.savingsAccounts.find((a) => a.id === accountId);
       if (!acc || amount <= 0) return null;
       const member = db.members.find((m) => m.id === acc.memberId);
@@ -1309,6 +1336,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         type: TransactionType.SavingsDeposit,
         direction: 'credit',
         amount,
+        paymentMode,
         balanceAfter: newBalance,
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
@@ -1478,6 +1506,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       principalPaid: number;
       interestPaid: number;
       remarks?: string;
+      paymentMode?: PaymentMode;
     }) => {
       const acc = dbRef.current.savingsAccounts.find((a) => a.id === input.accountId);
       if (!acc) return { ok: false, error: 'Savings account not found.' };
@@ -1523,6 +1552,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         type: TransactionType.LienCollection,
         direction: 'credit',
         amount: totalReceived,
+        paymentMode: input.paymentMode ?? 'Cash',
         balanceAfter: acc.balance,
         dateTime: nowIso,
         status: TransactionStatus.Completed,
@@ -1773,7 +1803,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const recordMDCollection = useCallback(
-    (mdId: string, amount: number, remarks?: string): TransactionRecord | null => {
+    (
+      mdId: string,
+      amount: number,
+      remarks?: string,
+      paymentMode: PaymentMode = 'Cash'
+    ): TransactionRecord | null => {
       const md = db.mdAccounts.find((a) => a.id === mdId);
       if (!md || amount <= 0) return null;
       const member = db.members.find((m) => m.id === md.memberId);
@@ -1789,6 +1824,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         type: TransactionType.MDCollection,
         direction: 'credit',
         amount,
+        paymentMode,
         balanceAfter: newTotal,
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
@@ -1876,6 +1912,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       openingDate: string;
       payoutType: InterestPayoutType;
       autoRenew: boolean;
+      paymentMode?: PaymentMode;
     }) => {
       const member = db.members.find((m) => m.id === input.memberId);
       const { accountNumber, nextCounter } = nextAccountNumber(db, 'fd');
@@ -1914,6 +1951,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         type: TransactionType.FDOpening,
         direction: 'credit',
         amount: input.principalAmount,
+        paymentMode: input.paymentMode ?? 'Cash',
         balanceAfter: input.principalAmount,
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
@@ -2030,6 +2068,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       interestRate: number;
       tenureMonths: number;
       startDate: string;
+      paymentMode?: PaymentMode;
     }) => {
       const member = db.members.find((m) => m.id === input.memberId);
       const { accountNumber, nextCounter } = nextAccountNumber(db, 'rd');
@@ -2057,6 +2096,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         type: TransactionType.RDOpening,
         direction: 'credit',
         amount: input.monthlyAmount,
+        paymentMode: input.paymentMode ?? 'Cash',
         balanceAfter: input.monthlyAmount,
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,
@@ -2110,7 +2150,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const collectRDInstallment = useCallback(
-    (rdId: string, installmentNumber: number, applyPenalty: boolean): TransactionRecord | null => {
+    (
+      rdId: string,
+      installmentNumber: number,
+      applyPenalty: boolean,
+      paymentMode: PaymentMode = 'Cash'
+    ): TransactionRecord | null => {
       const rd = db.rdAccounts.find((r) => r.id === rdId);
       if (!rd) return null;
       const inst = rd.installments.find((i) => i.number === installmentNumber);
@@ -2130,6 +2175,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         type: TransactionType.RDCollection,
         direction: 'credit',
         amount: totalAmt,
+        paymentMode,
         balanceAfter: newDeposited,
         dateTime: new Date().toISOString(),
         status: TransactionStatus.Completed,

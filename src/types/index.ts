@@ -278,6 +278,8 @@ export interface RDAccount {
   createdAt: string;
 }
 
+export type PaymentMode = 'Cash' | 'GPay / UPI';
+
 export interface TransactionRecord {
   id: string;
   referenceNo: string; // TXN-2026-00001
@@ -288,6 +290,7 @@ export interface TransactionRecord {
   type: TransactionType;
   direction: 'credit' | 'debit';
   amount: number;
+  paymentMode?: PaymentMode;
   balanceAfter?: number;
   dateTime: string;
   status: TransactionStatus;

@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Printer, CalendarCheck, AlertTriangle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { RDAccount } from '../../types';
+import { PaymentMode, RDAccount } from '../../types';
+import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import { formatDate, formatINR, todayISO } from '../../services/format';
 import { calculateRDMaturity } from '../../services/storage';
 import { StatusText } from '../common/StatusText';
@@ -27,6 +28,8 @@ export const RecurringDepositsPage: React.FC = () => {
   const [tenureMonths, setTenureMonths] = useState('12');
   const [rate, setRate] = useState(String(db.settings.rdInterestRate));
   const [startDate, setStartDate] = useState(todayISO());
+  const [openPaymentMode, setOpenPaymentMode] = useState<PaymentMode>('Cash');
+  const [collectPaymentMode, setCollectPaymentMode] = useState<PaymentMode>('Cash');
 
   const [selectedRD, setSelectedRD] = useState<RDAccount | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
@@ -58,6 +61,7 @@ export const RecurringDepositsPage: React.FC = () => {
       interestRate: Number(rate) || db.settings.rdInterestRate,
       tenureMonths: Number(tenureMonths) || 12,
       startDate,
+      paymentMode: openPaymentMode,
     });
     setOpenModal(false);
     notify(`RD Account ${rd.accountNumber} opened with 1st instalment collected.`);
@@ -277,6 +281,9 @@ export const RecurringDepositsPage: React.FC = () => {
                 className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
               />
             </div>
+            <div className="sm:col-span-2">
+              <PaymentModeSelector value={openPaymentMode} onChange={setOpenPaymentMode} />
+            </div>
           </div>
           <div className="p-4 bg-[#F8F6EF] border border-[#E2DAC6] rounded flex items-center justify-between">
             <div>
@@ -326,7 +333,15 @@ export const RecurringDepositsPage: React.FC = () => {
         size="lg"
       >
         {activeRD && (
-          <div className="overflow-x-auto">
+          <div className="space-y-3">
+            <div className="max-w-xs">
+              <PaymentModeSelector
+                value={collectPaymentMode}
+                onChange={setCollectPaymentMode}
+                label="Collection Payment Mode"
+              />
+            </div>
+            <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-[#F8F6EF] border-b border-[#E2DAC6] text-[11px] font-semibold text-[#5C6B7C]">
@@ -366,7 +381,8 @@ export const RecurringDepositsPage: React.FC = () => {
                               const txn = collectRDInstallment(
                                 activeRD.id,
                                 inst.number,
-                                inst.status === 'Missed'
+                                inst.status === 'Missed',
+                                collectPaymentMode
                               );
                               if (txn) {
                                 notify(
@@ -395,6 +411,7 @@ export const RecurringDepositsPage: React.FC = () => {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
       </Modal>

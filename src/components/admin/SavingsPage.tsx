@@ -17,7 +17,8 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { SavingsRegisterModal } from '../common/SavingsRegisterModal';
-import { AccountStatus, SavingsAccount } from '../../types';
+import { AccountStatus, PaymentMode, SavingsAccount } from '../../types';
+import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import {
   exportToCSV,
   formatAddress,
@@ -86,6 +87,9 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
   } | null>(null);
   const [txnAmount, setTxnAmount] = useState('');
   const [txnRemarks, setTxnRemarks] = useState('');
+  const [txnPaymentMode, setTxnPaymentMode] = useState<PaymentMode>('Cash');
+  const [openPaymentMode, setOpenPaymentMode] = useState<PaymentMode>('Cash');
+  const [lienPayMode, setLienPayMode] = useState<PaymentMode>('Cash');
   const [passbookAcc, setPassbookAcc] = useState<SavingsAccount | null>(null);
   const [registerAcc, setRegisterAcc] = useState<SavingsAccount | null>(null);
   const [lienAcc, setLienAcc] = useState<SavingsAccount | null>(null);
@@ -111,6 +115,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
     setLienPayPrincipal(String(remaining));
     setLienPayInterest(String(suggestedInterest));
     setLienPayRemarks('');
+    setLienPayMode('Cash');
   };
 
   const handleLienPaySubmit = (e: React.FormEvent) => {
@@ -123,6 +128,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
       principalPaid,
       interestPaid,
       remarks: lienPayRemarks.trim(),
+      paymentMode: lienPayMode,
     });
     if (!res.ok) {
       notify(res.error || 'Could not record lien payment.', 'error');
@@ -143,6 +149,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
           { label: 'Lien Principal Paid', value: formatINR(res.txn.lienPrincipalPaid ?? 0, true), mono: true },
           { label: 'Lien Interest Paid', value: formatINR(res.txn.lienInterestPaid ?? 0, true), mono: true },
           { label: 'Remaining Lien Balance', value: formatINR(res.txn.lienRemainingAfter ?? 0, true), mono: true, emphasis: true },
+          { label: 'Payment Mode', value: res.txn.paymentMode ?? 'Cash' },
           { label: 'Processed By', value: res.txn.processedBy },
         ],
       });
@@ -186,6 +193,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
       initialDeposit: Number(initialDeposit) || 0,
       status: accountStatus,
       remarks: remarks.trim() || undefined,
+      paymentMode: openPaymentMode,
     });
     setReviewOpen(false);
     notify(`Savings Account ${account.accountNumber} opened.`);
@@ -219,7 +227,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
       return;
     }
     if (txnModal.type === 'deposit') {
-      const txn = savingsDeposit(txnModal.account.id, amt, txnRemarks.trim());
+      const txn = savingsDeposit(txnModal.account.id, amt, txnRemarks.trim(), txnPaymentMode);
       if (txn) {
         notify(`Deposited ${formatINR(amt)} to ${txnModal.account.accountNumber}.`);
         setPrintDoc({
@@ -230,6 +238,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
             { label: 'Account Number', value: txn.accountNumber, mono: true, emphasis: true },
             { label: 'Member Name', value: txn.memberName },
             { label: 'Member ID', value: txn.memberId, mono: true },
+            { label: 'Payment Mode', value: txn.paymentMode ?? 'Cash' },
             { label: 'Updated Balance', value: formatINR(txn.balanceAfter ?? 0), mono: true, emphasis: true },
             { label: 'Remarks', value: txn.remarks ?? '—' },
             { label: 'Processed By', value: txn.processedBy },
@@ -437,6 +446,13 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
                 <option value={AccountStatus.Active}>Active</option>
                 <option value={AccountStatus.Frozen}>Frozen</option>
               </select>
+            </div>
+            <div className="sm:col-span-2">
+              <PaymentModeSelector
+                value={openPaymentMode}
+                onChange={setOpenPaymentMode}
+                label="Initial Deposit Payment Mode"
+              />
             </div>
             <div className="sm:col-span-2">
               <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
@@ -722,6 +738,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
               </div>
             </div>
 
+            <PaymentModeSelector value={lienPayMode} onChange={setLienPayMode} />
             <div>
               <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
               <input
@@ -1001,6 +1018,9 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
               placeholder="Enter amount"
             />
           </div>
+          {txnModal?.type === 'deposit' && (
+            <PaymentModeSelector value={txnPaymentMode} onChange={setTxnPaymentMode} />
+          )}
           <div>
             <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
             <input
@@ -1294,6 +1314,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
               </div>
             </div>
 
+            <PaymentModeSelector value={lienPayMode} onChange={setLienPayMode} />
             <div>
               <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
               <input

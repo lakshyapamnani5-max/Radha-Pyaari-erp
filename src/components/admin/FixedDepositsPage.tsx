@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Printer, RefreshCw, XCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { AccountStatus, FDAccount, InterestPayoutType } from '../../types';
+import { AccountStatus, FDAccount, InterestPayoutType, PaymentMode } from '../../types';
+import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import { formatDate, formatINR, todayISO } from '../../services/format';
 import { calculateFDInterestEarned, calculateFDMaturity } from '../../services/storage';
 import { StatusText } from '../common/StatusText';
@@ -28,6 +29,7 @@ export const FixedDepositsPage: React.FC = () => {
   const [openingDate, setOpeningDate] = useState(todayISO());
   const [payoutType, setPayoutType] = useState<InterestPayoutType>(InterestPayoutType.Cumulative);
   const [autoRenew, setAutoRenew] = useState(false);
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>('Cash');
 
   const [closureTarget, setClosureTarget] = useState<FDAccount | null>(null);
   const [closureAmount, setClosureAmount] = useState('');
@@ -63,6 +65,7 @@ export const FixedDepositsPage: React.FC = () => {
       openingDate,
       payoutType,
       autoRenew,
+      paymentMode,
     });
     setOpenModal(false);
     notify(`Fixed Deposit ${fd.accountNumber} opened.`);
@@ -325,6 +328,9 @@ export const FixedDepositsPage: React.FC = () => {
                 onChange={(e) => setOpeningDate(e.target.value)}
                 className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
               />
+            </div>
+            <div className="sm:col-span-2">
+              <PaymentModeSelector value={paymentMode} onChange={setPaymentMode} />
             </div>
             <div>
               <label className="block font-medium text-[#172E47] mb-1">Interest Payout</label>

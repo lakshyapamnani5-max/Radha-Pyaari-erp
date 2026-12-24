@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Coins, Printer, History, Search, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { AccountStatus, DepositFrequency, MDAccount, UserRole } from '../../types';
+import { AccountStatus, DepositFrequency, MDAccount, PaymentMode, UserRole } from '../../types';
+import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import {
   exportToCSV,
   formatDate,
@@ -44,6 +45,7 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
   const [collectModal, setCollectModal] = useState<MDAccount | null>(null);
   const [collectAmount, setCollectAmount] = useState('');
   const [collectRemarks, setCollectRemarks] = useState('');
+  const [collectPaymentMode, setCollectPaymentMode] = useState<PaymentMode>('Cash');
   const [historyMD, setHistoryMD] = useState<MDAccount | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<MDAccount | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
@@ -96,7 +98,12 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
       notify('Enter a valid collection amount.', 'error');
       return;
     }
-    const txn = recordMDCollection(collectModal.id, amt, collectRemarks.trim());
+    const txn = recordMDCollection(
+      collectModal.id,
+      amt,
+      collectRemarks.trim(),
+      collectPaymentMode
+    );
     if (txn) {
       notify(`Recorded MD collection of ${formatINR(amt)}.`);
       setPrintDoc({
@@ -107,6 +114,7 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
           { label: 'MD Account No.', value: collectModal.accountNumber, mono: true, emphasis: true },
           { label: 'Member Name', value: txn.memberName },
           { label: 'Member ID', value: txn.memberId, mono: true },
+          { label: 'Payment Mode', value: txn.paymentMode ?? 'Cash' },
           { label: 'Frequency', value: collectModal.frequency },
           { label: 'Cumulative Deposited', value: formatINR(txn.balanceAfter ?? 0), mono: true, emphasis: true },
           { label: 'Maturity Date', value: formatDate(collectModal.maturityDate) },
@@ -116,6 +124,7 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
     setCollectModal(null);
     setCollectAmount('');
     setCollectRemarks('');
+    setCollectPaymentMode('Cash');
   };
 
   const openMDStatement = (md: MDAccount) => {
@@ -495,6 +504,7 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
               className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47]"
             />
           </div>
+          <PaymentModeSelector value={collectPaymentMode} onChange={setCollectPaymentMode} />
           <div>
             <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
             <input
