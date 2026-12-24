@@ -1,6 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   AccountStatus,
+  AccountingGroup,
+  AccountingLedger,
+  AccountingVoucher,
   AppDatabase,
   AppSettings,
   AuthSession,
@@ -22,10 +25,12 @@ import {
   TransactionStatus,
   TransactionType,
   UserRole,
+  VoucherType,
 } from '../types';
 import {
   calculateFDMaturity,
   calculateRDMaturity,
+  createDefaultLedgers,
   createEmptyDatabase,
   generateRDSchedule,
   loadDatabase,
@@ -235,6 +240,29 @@ interface AppContextValue {
     remarks?: string;
   }) => { ok: boolean; error?: string; txn?: TransactionRecord };
   restoreAccount: (kind: 'SB' | 'MD' | 'FD' | 'RD', accountId: string) => void;
+
+  // Accounting (Cashbook, Journal, Receipt, Payment, Contra, Daybook, Trial Balance, Balance Sheet)
+  addAccountingLedger: (input: {
+    name: string;
+    group: AccountingGroup;
+    openingBalance: number;
+    openingType: 'Dr' | 'Cr';
+  }) => { ok: boolean; error?: string; ledger?: AccountingLedger };
+  updateLedgerOpeningBalance: (
+    ledgerId: string,
+    openingBalance: number,
+    openingType: 'Dr' | 'Cr'
+  ) => void;
+  addAccountingVoucher: (input: {
+    voucherType: VoucherType;
+    date: string;
+    debitLedgerId: string;
+    creditLedgerId: string;
+    amount: number;
+    paymentMode?: PaymentMode;
+    narration: string;
+  }) => { ok: boolean; error?: string; voucher?: AccountingVoucher };
+  deleteAccountingVoucher: (voucherId: string) => void;
 
   // Transactions
   reverseTransaction: (transactionId: string, reason: string) => { ok: boolean; error?: string; reversal?: TransactionRecord };
@@ -2549,6 +2577,133 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitDb, notify]
   );
 
+  // ACCOUNTING
+  const addAccountingLedger = useCallback(
+    (input: {
+      name: string;
+      group: AccountingGroup;
+      openingBalance: number;
+      openingType: 'Dr' | 'Cr';
+    }) => {
+      const cleanName = input.name.trim();
+      if (cleanName.length < 2) {
+        return { ok: false, error: 'Enter a valid ledger account name.' };
+      }
+      const existing = dbRef.current.accountingLedgers ?? createDefaultLedgers();
+      if (existing.some((l) => l.name.toLowerCase() === cleanName.toLowerCase())) {
+        return { ok: false, error: 'A ledger with this name already exists.' };
+      }
+      const ledger: AccountingLedger = {
+        id: `ldg-${Date.now()}`,
+        name: cleanName,
+        group: input.group,
+        openingBalance: Math.max(0, Math.round((Number(input.openingBalance) || 0) * 100) / 100),
+        openingType: input.openingType,
+        createdAt: new Date().toISOString(),
+      };
+      commitDb((prev) => ({
+        ...prev,
+        accountingLedgers: [...(prev.accountingLedgers ?? createDefaultLedgers()), ledger],
+      }));
+      notify(`Ledger "${cleanName}" added.`);
+      return { ok: true, ledger };
+    },
+    [commitDb, notify]
+  );
+
+  const updateLedgerOpeningBalance = useCallback(
+    (ledgerId: string, openingBalance: number, openingType: 'Dr' | 'Cr') => {
+      const amt = Math.max(0, Math.round((Number(openingBalance) || 0) * 100) / 100);
+      commitDb((prev) => ({
+        ...prev,
+        accountingLedgers: (prev.accountingLedgers ?? createDefaultLedgers()).map((l) =>
+          l.id === ledgerId ? { ...l, openingBalance: amt, openingType } : l
+        ),
+      }));
+      notify('Opening balance updated.');
+    },
+    [commitDb, notify]
+  );
+
+  const addAccountingVoucher = useCallback(
+    (input: {
+      voucherType: VoucherType;
+      date: string;
+      debitLedgerId: string;
+      creditLedgerId: string;
+      amount: number;
+      paymentMode?: PaymentMode;
+      narration: string;
+    }) => {
+      const amt = Math.round((Number(input.amount) || 0) * 100) / 100;
+      if (!Number.isFinite(amt) || amt <= 0) {
+        return { ok: false, error: 'Enter a valid amount greater than zero.' };
+      }
+      if (!input.debitLedgerId || !input.creditLedgerId) {
+        return { ok: false, error: 'Select both Debit and Credit ledger accounts.' };
+      }
+      if (input.debitLedgerId === input.creditLedgerId) {
+        return { ok: false, error: 'Debit and Credit accounts cannot be the same.' };
+      }
+      const prefix =
+        input.voucherType === 'Receipt'
+          ? 'RCP'
+          : input.voucherType === 'Payment'
+          ? 'PMT'
+          : input.voucherType === 'Contra'
+          ? 'CNT'
+          : 'JRN';
+      const nextNum = (dbRef.current.counters.voucher ?? 0) + 1;
+      const voucherNo = `${prefix}-${String(nextNum).padStart(4, '0')}`;
+      const voucher: AccountingVoucher = {
+        id: `vch-${Date.now()}`,
+        voucherNo,
+        voucherType: input.voucherType,
+        date: input.date || todayISO(),
+        debitLedgerId: input.debitLedgerId,
+        creditLedgerId: input.creditLedgerId,
+        amount: amt,
+        paymentMode: input.paymentMode,
+        narration: input.narration.trim() || `${input.voucherType} entry`,
+        createdBy: session?.name ?? 'Admin',
+        createdAt: new Date().toISOString(),
+      };
+      commitDb((prev) => {
+        const seq = (prev.counters.voucher ?? 0) + 1;
+        const mergedNo = `${prefix}-${String(seq).padStart(4, '0')}`;
+        return {
+          ...prev,
+          accountingLedgers:
+            prev.accountingLedgers && prev.accountingLedgers.length > 0
+              ? prev.accountingLedgers
+              : createDefaultLedgers(),
+          accountingVouchers: [
+            { ...voucher, voucherNo: mergedNo },
+            ...(prev.accountingVouchers ?? []),
+          ],
+          counters: {
+            ...prev.counters,
+            voucher: Math.max(prev.counters.voucher ?? 0, seq, nextNum),
+          },
+        };
+      });
+      notify(`${input.voucherType} voucher ${voucherNo} recorded.`);
+      return { ok: true, voucher };
+    },
+    [commitDb, notify, session]
+  );
+
+  const deleteAccountingVoucher = useCallback(
+    (voucherId: string) => {
+      commitDb((prev) => ({
+        ...prev,
+        accountingVouchers: (prev.accountingVouchers ?? []).filter((v) => v.id !== voucherId),
+      }));
+      notify('Voucher deleted.', 'info');
+    },
+    [commitDb, notify]
+  );
+
   // TRANSACTIONS — IMMUTABLE LEDGER WITH REVERSALS ONLY
   const reverseTransaction = useCallback(
     (transactionId: string, reason: string) => {
@@ -2748,6 +2903,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteRDInstallment,
         closeAccount,
         restoreAccount,
+        addAccountingLedger,
+        updateLedgerOpeningBalance,
+        addAccountingVoucher,
+        deleteAccountingVoucher,
         reverseTransaction,
         updateSettings,
         clearAllTransactions,

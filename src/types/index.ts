@@ -357,6 +357,34 @@ export interface AdminAccount {
   name: string;
 }
 
+export type AccountingGroup = 'Asset' | 'Liability' | 'Income' | 'Expense' | 'Equity';
+
+export interface AccountingLedger {
+  id: string;
+  name: string;
+  group: AccountingGroup;
+  openingBalance: number;
+  openingType: 'Dr' | 'Cr';
+  isSystem?: boolean;
+  createdAt: string;
+}
+
+export type VoucherType = 'Receipt' | 'Payment' | 'Contra' | 'Journal';
+
+export interface AccountingVoucher {
+  id: string;
+  voucherNo: string; // RCP-0001, PMT-0001, CNT-0001, JRN-0001
+  voucherType: VoucherType;
+  date: string; // YYYY-MM-DD
+  debitLedgerId: string;
+  creditLedgerId: string;
+  amount: number;
+  paymentMode?: PaymentMode;
+  narration: string;
+  createdBy: string;
+  createdAt: string;
+}
+
 export interface AppDatabase {
   version: number;
   admin: AdminAccount;
@@ -368,6 +396,8 @@ export interface AppDatabase {
   fdAccounts: FDAccount[];
   rdAccounts: RDAccount[];
   transactions: TransactionRecord[];
+  accountingLedgers?: AccountingLedger[];
+  accountingVouchers?: AccountingVoucher[];
   settings: AppSettings;
   counters: {
     staff: number;
@@ -377,5 +407,6 @@ export interface AppDatabase {
     fd: number;
     rd: number;
     txn: number;
+    voucher?: number;
   };
 }

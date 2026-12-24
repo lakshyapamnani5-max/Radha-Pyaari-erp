@@ -19,6 +19,7 @@ import {
   Briefcase,
   ArchiveX,
   RotateCcw,
+  BookOpen,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { BrandLogo } from '../common/BrandLogo';
@@ -40,6 +41,14 @@ export type AdminSection =
   | 'loans'
   | 'closing'
   | 'restore'
+  | 'accounts-cashbook'
+  | 'accounts-journal'
+  | 'accounts-receipt'
+  | 'accounts-payment'
+  | 'accounts-contra'
+  | 'accounts-daybook'
+  | 'accounts-trial-balance'
+  | 'accounts-balance-sheet'
   | 'reports'
   | 'settings';
 
@@ -61,6 +70,14 @@ const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string }> 
   loans: { title: 'Loans', breadcrumb: 'Loans' },
   closing: { title: 'Closing Accounts', breadcrumb: 'Accounts / Closing Accounts' },
   restore: { title: 'Restore Accounts', breadcrumb: 'Accounts / Restore Accounts' },
+  'accounts-cashbook': { title: 'Cashbook', breadcrumb: 'Accounts / Cashbook' },
+  'accounts-journal': { title: 'Journal Vouchers', breadcrumb: 'Accounts / Journal' },
+  'accounts-receipt': { title: 'Receipt Vouchers', breadcrumb: 'Accounts / Receipt' },
+  'accounts-payment': { title: 'Payment Vouchers', breadcrumb: 'Accounts / Payment' },
+  'accounts-contra': { title: 'Contra Vouchers', breadcrumb: 'Accounts / Contra' },
+  'accounts-daybook': { title: 'Daybook', breadcrumb: 'Accounts / Daybook' },
+  'accounts-trial-balance': { title: 'Trial Balance', breadcrumb: 'Accounts / Trial Balance' },
+  'accounts-balance-sheet': { title: 'Balance Sheet', breadcrumb: 'Accounts / Balance Sheet' },
   reports: { title: 'Reports', breadcrumb: 'Reports' },
   settings: { title: 'Settings', breadcrumb: 'Settings' },
 };
@@ -87,6 +104,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     members: true,
     savings: true,
     deposits: true,
+    accounting: false,
   });
 
   const toggleGroup = (key: string) => {
@@ -107,6 +125,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const isMemberActive = activeSection === 'members-all' || activeSection === 'members-add';
   const isSavingsActive = activeSection === 'savings-all' || activeSection === 'savings-open';
   const isDepositActive = activeSection === 'md-create' || activeSection === 'md-all';
+  const isAccountingActive = activeSection.startsWith('accounts-');
 
   const navItemClass = (active: boolean) =>
     `w-full flex items-center gap-3 px-3.5 py-2.5 text-[13px] font-medium rounded transition-colors text-left ${
@@ -312,6 +331,47 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
         {!isStaffMode && (
           <>
+            <div>
+              <button
+                type="button"
+                onClick={() => toggleGroup('accounting')}
+                className={navItemClass(isAccountingActive)}
+              >
+                <BookOpen className="w-4 h-4 shrink-0" />
+                <span className="flex-1 truncate">Accounts</span>
+                {openGroups.accounting ? (
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                )}
+              </button>
+              {openGroups.accounting && (
+                <div className="mt-0.5 space-y-0.5">
+                  {(
+                    [
+                      ['accounts-cashbook', 'Cashbook'],
+                      ['accounts-journal', 'Journal'],
+                      ['accounts-receipt', 'Receipt'],
+                      ['accounts-payment', 'Payment'],
+                      ['accounts-contra', 'Contra'],
+                      ['accounts-daybook', 'Daybook'],
+                      ['accounts-trial-balance', 'Trial Balance'],
+                      ['accounts-balance-sheet', 'Balance Sheet'],
+                    ] as [AdminSection, string][]
+                  ).map(([sec, label]) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => handleSelect(sec)}
+                      className={subItemClass(activeSection === sec)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => handleSelect('closing')}

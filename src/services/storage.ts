@@ -1,4 +1,4 @@
-import { AppDatabase, AppSettings, AuthSession, DepositFrequency, InterestPayoutType, MemberFormRequiredConfig, RDInstallment } from '../types';
+import { AccountingLedger, AppDatabase, AppSettings, AuthSession, DepositFrequency, InterestPayoutType, MemberFormRequiredConfig, RDInstallment } from '../types';
 import { addMonthsISO } from './format';
 
 const DB_KEY = 'radha_pyaari_erp_db_v2';
@@ -136,6 +136,20 @@ export function createDefaultSettings(): AppSettings {
   };
 }
 
+export function createDefaultLedgers(): AccountingLedger[] {
+  const now = new Date().toISOString();
+  return [
+    { id: 'ldg-cash', name: 'Cash in Hand', group: 'Asset', openingBalance: 0, openingType: 'Dr', isSystem: true, createdAt: now },
+    { id: 'ldg-bank', name: 'Bank / GPay Account', group: 'Asset', openingBalance: 0, openingType: 'Dr', isSystem: true, createdAt: now },
+    { id: 'ldg-capital', name: 'Society Capital & Reserves', group: 'Equity', openingBalance: 0, openingType: 'Cr', isSystem: true, createdAt: now },
+    { id: 'ldg-deposits', name: 'Member Deposits Liability', group: 'Liability', openingBalance: 0, openingType: 'Cr', isSystem: true, createdAt: now },
+    { id: 'ldg-interest-inc', name: 'Interest & Fee Income', group: 'Income', openingBalance: 0, openingType: 'Cr', isSystem: true, createdAt: now },
+    { id: 'ldg-interest-exp', name: 'Interest Paid Expense', group: 'Expense', openingBalance: 0, openingType: 'Dr', isSystem: true, createdAt: now },
+    { id: 'ldg-office-exp', name: 'Office & Admin Expenses', group: 'Expense', openingBalance: 0, openingType: 'Dr', createdAt: now },
+    { id: 'ldg-salary-exp', name: 'Staff Salary & Commission', group: 'Expense', openingBalance: 0, openingType: 'Dr', createdAt: now },
+  ];
+}
+
 export function createEmptyDatabase(): AppDatabase {
   return {
     version: 2,
@@ -152,6 +166,8 @@ export function createEmptyDatabase(): AppDatabase {
     fdAccounts: [],
     rdAccounts: [],
     transactions: [],
+    accountingLedgers: createDefaultLedgers(),
+    accountingVouchers: [],
     settings: createDefaultSettings(),
     counters: {
       staff: 100,
@@ -161,6 +177,7 @@ export function createEmptyDatabase(): AppDatabase {
       fd: 300000,
       rd: 400000,
       txn: 0,
+      voucher: 0,
     },
   };
 }
@@ -186,6 +203,13 @@ export function loadDatabase(): AppDatabase {
     return {
       ...parsed,
       staff: Array.isArray(parsed.staff) ? parsed.staff : [],
+      accountingLedgers:
+        Array.isArray(parsed.accountingLedgers) && parsed.accountingLedgers.length > 0
+          ? parsed.accountingLedgers
+          : createDefaultLedgers(),
+      accountingVouchers: Array.isArray(parsed.accountingVouchers)
+        ? parsed.accountingVouchers
+        : [],
       settings: {
         ...createDefaultSettings(),
         ...parsed.settings,

@@ -13,6 +13,7 @@ import { ReportsPage } from '../components/admin/ReportsPage';
 import { SettingsPage } from '../components/admin/SettingsPage';
 import { StaffPage } from '../components/admin/StaffPage';
 import { ClosingAccountsPage } from '../components/admin/ClosingAccountsPage';
+import { AccountingPage } from '../components/admin/AccountingPage';
 
 export const AdminPortal: React.FC = () => {
   const [section, setSection] = useState<AdminSection>('dashboard');
@@ -85,6 +86,22 @@ export const AdminPortal: React.FC = () => {
         return <ClosingAccountsPage mode="closing" />;
       case 'restore':
         return <ClosingAccountsPage mode="restore" />;
+      case 'accounts-cashbook':
+        return <AccountingPage tab="cashbook" />;
+      case 'accounts-journal':
+        return <AccountingPage tab="journal" />;
+      case 'accounts-receipt':
+        return <AccountingPage tab="receipt" />;
+      case 'accounts-payment':
+        return <AccountingPage tab="payment" />;
+      case 'accounts-contra':
+        return <AccountingPage tab="contra" />;
+      case 'accounts-daybook':
+        return <AccountingPage tab="daybook" />;
+      case 'accounts-trial-balance':
+        return <AccountingPage tab="trial-balance" />;
+      case 'accounts-balance-sheet':
+        return <AccountingPage tab="balance-sheet" />;
       case 'reports':
         return <ReportsPage />;
       case 'settings':

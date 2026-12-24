@@ -88,7 +88,8 @@ export const StaffPortal: React.FC = () => {
           next === 'settings' ||
           next === 'reports' ||
           next === 'closing' ||
-          next === 'restore'
+          next === 'restore' ||
+          next.startsWith('accounts-')
         )
           return;
         if (next !== 'savings-open') setPreselectedMemberId(undefined);
