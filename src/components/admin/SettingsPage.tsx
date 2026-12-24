@@ -260,7 +260,7 @@ export const SettingsPage: React.FC = () => {
               {schemes.map((s, idx) => (
                 <div
                   key={s.id}
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center p-2.5 bg-[#F8F6EF]/60 border border-[#E2DAC6] rounded"
+                  className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center p-2.5 bg-[#F8F6EF]/60 border border-[#E2DAC6] rounded"
                 >
                   <input
                     type="text"
@@ -288,7 +288,8 @@ export const SettingsPage: React.FC = () => {
                     />
                     <span className="text-[#5C6B7C]">months</span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10.5px] text-[#5C6B7C]">Gen:</span>
                     <input
                       type="number"
                       step="0.05"
@@ -300,9 +301,29 @@ export const SettingsPage: React.FC = () => {
                           )
                         )
                       }
-                      className="w-24 px-2 py-1.5 bg-white border border-[#D8D1C0] rounded font-mono"
+                      className="w-20 px-2 py-1.5 bg-white border border-[#D8D1C0] rounded font-mono"
                     />
-                    <span className="text-[#5C6B7C]">% p.a.</span>
+                    <span className="text-[#5C6B7C]">%</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10.5px] text-[#8C6D2E]">Sr:</span>
+                    <input
+                      type="number"
+                      step="0.05"
+                      value={
+                        s.seniorRate ??
+                        Math.round((s.rate + (Number(form.fdSeniorCitizenBonus) || 0)) * 100) / 100
+                      }
+                      onChange={(e) =>
+                        setSchemes((prev) =>
+                          prev.map((x, i) =>
+                            i === idx ? { ...x, seniorRate: Number(e.target.value) || 0 } : x
+                          )
+                        )
+                      }
+                      className="w-20 px-2 py-1.5 bg-white border border-[#D8D1C0] rounded font-mono"
+                    />
+                    <span className="text-[#5C6B7C]">%</span>
                   </div>
                 </div>
               ))}

@@ -309,6 +309,7 @@ export interface FDScheme {
   name: string;
   tenureMonths: number;
   rate: number; // Illustrative demo rate
+  seniorRate?: number; // Senior citizen rate (% p.a.)
 }
 
 export interface MemberFormRequiredConfig {

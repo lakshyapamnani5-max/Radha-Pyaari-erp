@@ -49,11 +49,13 @@ export const FixedDepositsPage: React.FC = () => {
   const activeScheme =
     db.settings.fdSchemes.find((s) => s.id === schemeId) ?? db.settings.fdSchemes[0];
   const seniorBonus = db.settings.fdSeniorCitizenBonus ?? 0.5;
+  const seniorSchemeRate = activeScheme
+    ? activeScheme.seniorRate ?? Math.round((activeScheme.rate + seniorBonus) * 100) / 100
+    : 0;
   const effectiveRate = activeScheme
-    ? Math.round(
-        (activeScheme.rate + (fdCategory === MemberCategory.SeniorCitizen ? seniorBonus : 0)) *
-          100
-      ) / 100
+    ? fdCategory === MemberCategory.SeniorCitizen
+      ? seniorSchemeRate
+      : activeScheme.rate
     : 0;
   const calcPrincipal = Number(principal) || 0;
   const calcMaturity = activeScheme
@@ -322,9 +324,11 @@ export const FixedDepositsPage: React.FC = () => {
                 onChange={(e) => setFdCategory(e.target.value as MemberCategory)}
                 className="w-full px-3 py-2 bg-white border border-[#D8D1C0] rounded text-[#172E47]"
               >
-                <option value={MemberCategory.General}>General</option>
+                <option value={MemberCategory.General}>
+                  General ({activeScheme?.rate ?? 0}% p.a.)
+                </option>
                 <option value={MemberCategory.SeniorCitizen}>
-                  Senior Citizen (+{seniorBonus}% p.a.)
+                  Senior Citizen ({seniorSchemeRate}% p.a.)
                 </option>
               </select>
             </div>
