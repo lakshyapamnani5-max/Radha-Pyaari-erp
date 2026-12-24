@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Coins, Printer, History, Search } from 'lucide-react';
+import { Plus, Coins, Printer, History, Search, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { AccountStatus, DepositFrequency, MDAccount } from '../../types';
+import { AccountStatus, DepositFrequency, MDAccount, UserRole } from '../../types';
 import {
   exportToCSV,
   formatDate,
@@ -12,7 +12,7 @@ import {
 } from '../../services/format';
 import { calculateMDMaturityEstimate, nextAccountNumber } from '../../services/storage';
 import { StatusText } from '../common/StatusText';
-import { Modal } from '../common/Modal';
+import { Modal, PasswordConfirmDialog } from '../common/Modal';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 import { EmptyState } from '../common/EmptyState';
 
@@ -22,7 +22,7 @@ interface MiniDepositsPageProps {
 }
 
 export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onModeChange }) => {
-  const { openMDAccount, recordMDCollection, updateMDStatus, notify } = useApp();
+  const { session, openMDAccount, recordMDCollection, updateMDStatus, deleteMDAccount, notify } = useApp();
   const db = useScopedDb();
 
   const [query, setQuery] = useState('');
@@ -45,6 +45,7 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
   const [collectAmount, setCollectAmount] = useState('');
   const [collectRemarks, setCollectRemarks] = useState('');
   const [historyMD, setHistoryMD] = useState<MDAccount | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<MDAccount | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
 
   const previewAcc = nextAccountNumber(db, 'md').accountNumber;
@@ -447,6 +448,16 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
                           >
                             {md.status === AccountStatus.Active ? 'Freeze' : 'Activate'}
                           </button>
+                          {session?.role === UserRole.Admin && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDelete(md)}
+                              title="Delete MD account"
+                              className="p-1.5 text-[#991B1B] hover:bg-[#FEF2F2] rounded"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -550,6 +561,18 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
           </div>
         )}
       </Modal>
+
+      <PasswordConfirmDialog
+        open={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={async (password) => {
+          if (!confirmDelete) return { ok: false, error: 'No MD account selected.' };
+          return deleteMDAccount(confirmDelete.id, password);
+        }}
+        title="Delete MD Account?"
+        description={`This will permanently delete MD Account ${confirmDelete?.accountNumber ?? ''}. Enter your Admin password to confirm.`}
+        confirmLabel="Delete MD Account"
+      />
 
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
     </div>

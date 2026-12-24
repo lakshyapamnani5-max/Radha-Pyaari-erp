@@ -178,6 +178,7 @@ interface AppContextValue {
   }) => MDAccount;
   recordMDCollection: (mdId: string, amount: number, remarks?: string) => TransactionRecord | null;
   updateMDStatus: (mdId: string, status: AccountStatus) => void;
+  deleteMDAccount: (mdId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
 
   // FD
   openFDAccount: (input: {
@@ -1840,6 +1841,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitDb, notify]
   );
 
+  const deleteMDAccount = useCallback(
+    async (mdId: string, adminPassword: string) => {
+      const check = await verifyAdminPassword(adminPassword);
+      if (!check.ok) return check;
+      try {
+        await commitDbAsync((prev) => ({
+          ...prev,
+          mdAccounts: prev.mdAccounts.filter((a) => a.id !== mdId),
+        }));
+        notify('MD account deleted.', 'info');
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Could not delete MD account from Firebase Realtime DB.',
+        };
+      }
+    },
+    [verifyAdminPassword, commitDbAsync, notify]
+  );
+
   // FIXED DEPOSITS (FD)
   const openFDAccount = useCallback(
     (input: {
@@ -2370,6 +2395,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openMDAccount,
         recordMDCollection,
         updateMDStatus,
+        deleteMDAccount,
         openFDAccount,
         renewFD,
         closeFDPremature,
