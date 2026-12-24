@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   UserPlus,
   Search,
@@ -20,7 +20,7 @@ import { exportToCSV, formatDate, formatDateTime, formatINR, todayISO } from '..
 import { MemberAvatar, StatusText } from '../common/StatusText';
 import { ConfirmDialog, Modal, PasswordConfirmDialog } from '../common/Modal';
 import { EmptyState } from '../common/EmptyState';
-import { PrintModal, PrintPayload } from '../common/PrintModal';
+import { downloadElementAsPDF, PrintableLetterhead, PrintModal, PrintPayload } from '../common/PrintModal';
 
 export const StaffPage: React.FC = () => {
   const { db, registerStaff, updateStaff, toggleStaffStatus, deleteStaff, assignMembersToStaff, notify } = useApp();
@@ -68,6 +68,8 @@ export const StaffPage: React.FC = () => {
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [sheetStaff, setSheetStaff] = useState<StaffMember | null>(null);
   const [sheetDate, setSheetDate] = useState(todayISO());
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const sheetPdfRef = useRef<HTMLDivElement>(null);
 
   const sheetRows = useMemo(() => {
     if (!sheetStaff) return [];
@@ -111,18 +113,17 @@ export const StaffPage: React.FC = () => {
         r.upiAmount,
       ])
     );
-    notify(`Downloaded collection sheet for ${sheetStaff.fullName} (${formatDate(sheetDate)}).`);
   };
 
-  const openAgentSheetPDF = () => {
-    if (!sheetStaff) return;
+  const agentSheetPayload: PrintPayload | null = useMemo(() => {
+    if (!sheetStaff) return null;
     const totalCash = sheetRows.reduce((s, r) => s + r.cashAmount, 0);
     const totalUpi = sheetRows.reduce((s, r) => s + r.upiAmount, 0);
     const agentLabel = `${sheetStaff.fullName} (${sheetStaff.id})`;
-    setSheetStaff(null);
-    setPrintDoc({
+    return {
       title: 'Agent-Wise Daily Collection Sheet',
       subtitle: `${agentLabel} · ${formatDate(sheetDate)}`,
+      fileName: `daily_sheet_${sheetStaff.id}_${sheetDate}.pdf`,
       amountHighlight: {
         label: 'Total Daily Collection',
         value: formatINR(totalCash + totalUpi, true),
@@ -162,7 +163,28 @@ export const StaffPage: React.FC = () => {
         ],
       },
       onExportCSV: downloadAgentSheetCSV,
-    });
+    };
+  }, [sheetStaff, sheetDate, sheetRows]);
+
+  const downloadAgentSheetPDF = async () => {
+    if (!sheetStaff || !sheetPdfRef.current || downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      await downloadElementAsPDF(
+        sheetPdfRef.current,
+        `daily_sheet_${sheetStaff.id}_${sheetDate}.pdf`
+      );
+      notify(`Downloaded PDF collection sheet for ${sheetStaff.fullName} (${formatDate(sheetDate)}).`);
+      setSheetStaff(null);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const openAgentSheetPDF = () => {
+    if (!agentSheetPayload) return;
+    setSheetStaff(null);
+    setPrintDoc(agentSheetPayload);
   };
 
   const openAssignModal = (s: StaffMember) => {
@@ -1238,23 +1260,30 @@ export const StaffPage: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#172E47] text-[#172E47] hover:bg-[#F8F6EF] font-medium rounded"
               >
                 <Printer className="w-3.5 h-3.5" />
-                Print / PDF
+                Preview
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  downloadAgentSheetCSV();
-                  setSheetStaff(null);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#172E47] hover:bg-[#1E3A5A] text-white font-medium rounded"
+                disabled={downloadingPdf}
+                onClick={downloadAgentSheetPDF}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#172E47] hover:bg-[#1E3A5A] text-white font-medium rounded disabled:opacity-50"
               >
                 <Download className="w-3.5 h-3.5" />
-                Download Sheet
+                {downloadingPdf ? 'Generating PDF…' : 'Download PDF'}
               </button>
             </div>
           </div>
         )}
       </Modal>
+
+      {agentSheetPayload && (
+        <div
+          aria-hidden="true"
+          className="fixed -left-[9999px] top-0 w-[820px] bg-white pointer-events-none"
+        >
+          <PrintableLetterhead ref={sheetPdfRef} doc={agentSheetPayload} />
+        </div>
+      )}
 
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
     </div>
