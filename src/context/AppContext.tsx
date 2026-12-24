@@ -221,9 +221,11 @@ interface AppContextValue {
     rdId: string,
     installmentNumber: number,
     applyPenalty: boolean,
-    paymentMode?: PaymentMode
+    paymentMode?: PaymentMode,
+    customAmount?: number
   ) => TransactionRecord | null;
   markRDInstallmentMissed: (rdId: string, installmentNumber: number) => void;
+  deleteRDInstallment: (rdId: string, installmentNumber: number) => void;
 
   // Transactions
   reverseTransaction: (transactionId: string, reason: string) => { ok: boolean; error?: string; reversal?: TransactionRecord };
@@ -2154,16 +2156,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rdId: string,
       installmentNumber: number,
       applyPenalty: boolean,
-      paymentMode: PaymentMode = 'Cash'
+      paymentMode: PaymentMode = 'Cash',
+      customAmount?: number
     ): TransactionRecord | null => {
       const rd = db.rdAccounts.find((r) => r.id === rdId);
       if (!rd) return null;
       const inst = rd.installments.find((i) => i.number === installmentNumber);
       if (!inst || inst.status === 'Paid') return null;
       const member = db.members.find((m) => m.id === rd.memberId);
+      const instAmt =
+        customAmount !== undefined && Number.isFinite(customAmount) && customAmount > 0
+          ? Math.round(customAmount * 100) / 100
+          : inst.amount;
       const penalty = applyPenalty ? inst.penalty || db.settings.rdPenaltyPerMissedMonth : 0;
-      const totalAmt = inst.amount + penalty;
-      const newDeposited = rd.totalDeposited + inst.amount;
+      const totalAmt = instAmt + penalty;
+      const newDeposited = rd.totalDeposited + instAmt;
       const { ref, nextCounter } = nextTxnRef(db);
       const txn: TransactionRecord = {
         id: `txn-${Date.now()}`,
@@ -2189,7 +2196,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       commitDb((prev) => {
         const target = prev.rdAccounts.find((r) => r.id === rdId);
-        const latestDeposited = (target?.totalDeposited ?? rd.totalDeposited) + totalAmt;
+        const latestDeposited = (target?.totalDeposited ?? rd.totalDeposited) + instAmt;
         const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
           ? nextTxnRef(prev)
           : { ref: txn.referenceNo, nextCounter };
@@ -2205,6 +2212,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     it.number === installmentNumber
                       ? {
                           ...it,
+                          amount: instAmt,
                           status: 'Paid',
                           paidDate: todayISO(),
                           penalty,
@@ -2248,6 +2256,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
       }));
       notify(`Instalment #${installmentNumber} flagged as missed.`, 'info');
+    },
+    [commitDb, notify]
+  );
+
+  const deleteRDInstallment = useCallback(
+    (rdId: string, installmentNumber: number) => {
+      const rd = dbRef.current.rdAccounts.find((r) => r.id === rdId);
+      if (!rd) return;
+      const inst = rd.installments.find((i) => i.number === installmentNumber);
+      if (!inst || inst.status !== 'Paid') return;
+
+      commitDb((prev) => ({
+        ...prev,
+        rdAccounts: prev.rdAccounts.map((r) =>
+          r.id === rdId
+            ? {
+                ...r,
+                totalDeposited: Math.max(0, Math.round((r.totalDeposited - inst.amount) * 100) / 100),
+                penaltyPaid: Math.max(0, Math.round((r.penaltyPaid - (inst.penalty || 0)) * 100) / 100),
+                installments: r.installments.map((it) =>
+                  it.number === installmentNumber
+                    ? {
+                        ...it,
+                        amount: r.monthlyAmount,
+                        penalty: 0,
+                        paidDate: undefined,
+                        transactionId: undefined,
+                        status: 'Pending',
+                      }
+                    : it
+                ),
+              }
+            : r
+        ),
+        transactions: inst.transactionId
+          ? prev.transactions.map((t) =>
+              t.referenceNo === inst.transactionId
+                ? {
+                    ...t,
+                    status: TransactionStatus.Reversed,
+                    remarks: `${t.remarks ?? ''} (Deleted RD instalment #${installmentNumber})`.trim(),
+                  }
+                : t
+            )
+          : prev.transactions,
+      }));
+      notify(`Instalment #${installmentNumber} deleted and reopened for collection.`, 'info');
     },
     [commitDb, notify]
   );
@@ -2448,6 +2503,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openRDAccount,
         collectRDInstallment,
         markRDInstallmentMissed,
+        deleteRDInstallment,
         reverseTransaction,
         updateSettings,
         clearAllTransactions,

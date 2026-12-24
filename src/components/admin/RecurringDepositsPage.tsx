@@ -1,17 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Printer, CalendarCheck, AlertTriangle } from 'lucide-react';
+import { Plus, Printer, CalendarCheck, AlertTriangle, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { PaymentMode, RDAccount } from '../../types';
+import { PaymentMode, RDAccount, RDInstallment } from '../../types';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import { formatDate, formatINR, todayISO } from '../../services/format';
 import { calculateRDMaturity } from '../../services/storage';
 import { StatusText } from '../common/StatusText';
-import { Modal } from '../common/Modal';
+import { ConfirmDialog, Modal } from '../common/Modal';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 
 export const RecurringDepositsPage: React.FC = () => {
-  const { openRDAccount, collectRDInstallment, markRDInstallmentMissed, notify } = useApp();
+  const { openRDAccount, collectRDInstallment, markRDInstallmentMissed, deleteRDInstallment, notify } = useApp();
   const db = useScopedDb();
 
   const [openModal, setOpenModal] = useState(false);
@@ -30,6 +30,10 @@ export const RecurringDepositsPage: React.FC = () => {
   const [startDate, setStartDate] = useState(todayISO());
   const [openPaymentMode, setOpenPaymentMode] = useState<PaymentMode>('Cash');
   const [collectPaymentMode, setCollectPaymentMode] = useState<PaymentMode>('Cash');
+  const [collectInstTarget, setCollectInstTarget] = useState<RDInstallment | null>(null);
+  const [collectCustomAmount, setCollectCustomAmount] = useState('');
+  const [collectApplyPenalty, setCollectApplyPenalty] = useState(false);
+  const [deleteInstTarget, setDeleteInstTarget] = useState<RDInstallment | null>(null);
 
   const [selectedRD, setSelectedRD] = useState<RDAccount | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
@@ -373,22 +377,14 @@ export const RecurringDepositsPage: React.FC = () => {
                       {inst.transactionId ? ` · ${inst.transactionId}` : ''}
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
-                      {inst.status !== 'Paid' && (
+                      {inst.status !== 'Paid' ? (
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
-                              const txn = collectRDInstallment(
-                                activeRD.id,
-                                inst.number,
-                                inst.status === 'Missed',
-                                collectPaymentMode
-                              );
-                              if (txn) {
-                                notify(
-                                  `Collected instalment #${inst.number} (${formatINR(txn.amount)}).`
-                                );
-                              }
+                              setCollectInstTarget(inst);
+                              setCollectCustomAmount(String(inst.amount));
+                              setCollectApplyPenalty(inst.status === 'Missed');
                             }}
                             className="px-2.5 py-1 text-[11px] font-medium text-white bg-[#172E47] rounded hover:bg-[#1E3A5A]"
                           >
@@ -405,6 +401,16 @@ export const RecurringDepositsPage: React.FC = () => {
                             </button>
                           )}
                         </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteInstTarget(inst)}
+                          title="Delete paid instalment (reopens Collect for this date)"
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#991B1B] hover:bg-[#FEF2F2] rounded"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Delete
+                        </button>
                       )}
                     </td>
                   </tr>
@@ -415,6 +421,114 @@ export const RecurringDepositsPage: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      {/* Custom RD Instalment Collection Modal */}
+      <Modal
+        open={!!(activeRD && collectInstTarget)}
+        onClose={() => setCollectInstTarget(null)}
+        title={`Collect RD Instalment #${collectInstTarget?.number ?? ''}`}
+        subtitle={
+          activeRD && collectInstTarget
+            ? `${activeRD.accountNumber} · Due Date: ${formatDate(collectInstTarget.dueDate)}`
+            : ''
+        }
+        size="sm"
+      >
+        {activeRD && collectInstTarget && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const customAmt = Number(collectCustomAmount);
+              if (!Number.isFinite(customAmt) || customAmt <= 0) {
+                notify('Enter a valid instalment amount greater than zero.', 'error');
+                return;
+              }
+              const txn = collectRDInstallment(
+                activeRD.id,
+                collectInstTarget.number,
+                collectApplyPenalty,
+                collectPaymentMode,
+                customAmt
+              );
+              if (txn) {
+                notify(
+                  `Collected instalment #${collectInstTarget.number} (${formatINR(txn.amount)}).`
+                );
+              }
+              setCollectInstTarget(null);
+            }}
+            className="space-y-4 text-xs"
+          >
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Custom Instalment Amount (INR) *
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                step="0.01"
+                value={collectCustomAmount}
+                onChange={(e) => setCollectCustomAmount(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+
+            {collectInstTarget.status === 'Missed' && (
+              <label className="flex items-center gap-2 text-[#172E47]">
+                <input
+                  type="checkbox"
+                  checked={collectApplyPenalty}
+                  onChange={(e) => setCollectApplyPenalty(e.target.checked)}
+                  className="rounded border-[#D8D1C0]"
+                />
+                <span>
+                  Include late penalty (
+                  {formatINR(collectInstTarget.penalty || db.settings.rdPenaltyPerMissedMonth)})
+                </span>
+              </label>
+            )}
+
+            <PaymentModeSelector
+              value={collectPaymentMode}
+              onChange={setCollectPaymentMode}
+              label="Payment Mode"
+            />
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#EFECE4]">
+              <button
+                type="button"
+                onClick={() => setCollectInstTarget(null)}
+                className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-[#172E47] hover:bg-[#1E3A5A] text-white font-medium rounded"
+              >
+                Collect Instalment
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={!!(activeRD && deleteInstTarget)}
+        onClose={() => setDeleteInstTarget(null)}
+        onConfirm={() => {
+          if (activeRD && deleteInstTarget) {
+            deleteRDInstallment(activeRD.id, deleteInstTarget.number);
+          }
+        }}
+        title={`Delete Instalment #${deleteInstTarget?.number ?? ''}?`}
+        description={`This will remove the paid entry for ${formatDate(
+          deleteInstTarget?.dueDate
+        )} and reopen the Collect option for that date.`}
+        confirmLabel="Delete & Reopen"
+        destructive
+      />
 
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
     </div>
