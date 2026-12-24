@@ -17,7 +17,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { SavingsRegisterModal } from '../common/SavingsRegisterModal';
-import { AccountStatus, PaymentMode, SavingsAccount } from '../../types';
+import { AccountStatus, PaymentMode, SavingsAccount, UserRole } from '../../types';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import {
   exportToCSV,
@@ -47,6 +47,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
   onModeChange,
 }) => {
   const {
+    session,
     openSavingsAccount,
     savingsDeposit,
     savingsWithdraw,
@@ -56,6 +57,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
     notify,
   } = useApp();
   const db = useScopedDb();
+  const isStaff = session?.role === UserRole.Staff;
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -787,12 +789,18 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
             Savings Accounts
           </h2>
           <p className="text-xs text-[#5C6B7C] mt-0.5 tabular-nums">
-            Total corpus:{' '}
-            <strong className="text-[#172E47]">
-              {formatINR(db.savingsAccounts.reduce((s, a) => s + a.balance, 0))}
-            </strong>{' '}
-            across {db.savingsAccounts.length} accounts · {db.settings.savingsInterestRate}% p.a.
-            (illustrative)
+            {isStaff ? (
+              <>{db.savingsAccounts.length} assigned savings accounts</>
+            ) : (
+              <>
+                Total corpus:{' '}
+                <strong className="text-[#172E47]">
+                  {formatINR(db.savingsAccounts.reduce((s, a) => s + a.balance, 0))}
+                </strong>{' '}
+                across {db.savingsAccounts.length} accounts · {db.settings.savingsInterestRate}% p.a.
+                (illustrative)
+              </>
+            )}
           </p>
         </div>
         <button

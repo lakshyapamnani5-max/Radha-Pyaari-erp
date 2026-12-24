@@ -333,11 +333,17 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
             Daily Savings / Mini Deposits (MD)
           </h2>
           <p className="text-xs text-[#5C6B7C] mt-0.5 tabular-nums">
-            Total collected:{' '}
-            <strong className="text-[#172E47]">
-              {formatINR(db.mdAccounts.reduce((s, a) => s + a.totalCollected, 0))}
-            </strong>{' '}
-            · {db.mdAccounts.length} accounts · {db.settings.mdInterestRate}% p.a. (illustrative)
+            {session?.role === UserRole.Staff ? (
+              <>{db.mdAccounts.length} assigned MD accounts</>
+            ) : (
+              <>
+                Total collected:{' '}
+                <strong className="text-[#172E47]">
+                  {formatINR(db.mdAccounts.reduce((s, a) => s + a.totalCollected, 0))}
+                </strong>{' '}
+                · {db.mdAccounts.length} accounts · {db.settings.mdInterestRate}% p.a. (illustrative)
+              </>
+            )}
           </p>
         </div>
         <button

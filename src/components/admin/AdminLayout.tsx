@@ -141,14 +141,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-        <button
-          type="button"
-          onClick={() => handleSelect('dashboard')}
-          className={navItemClass(activeSection === 'dashboard')}
-        >
-          <LayoutDashboard className="w-4 h-4 shrink-0" />
-          <span className="truncate">Dashboard</span>
-        </button>
+        {!isStaffMode && (
+          <button
+            type="button"
+            onClick={() => handleSelect('dashboard')}
+            className={navItemClass(activeSection === 'dashboard')}
+          >
+            <LayoutDashboard className="w-4 h-4 shrink-0" />
+            <span className="truncate">Dashboard</span>
+          </button>
+        )}
 
         {/* Members */}
         <div>
@@ -302,14 +304,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           <span className="truncate">Loans</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => handleSelect('reports')}
-          className={navItemClass(activeSection === 'reports')}
-        >
-          <FileBarChart2 className="w-4 h-4 shrink-0" />
-          <span className="truncate">Reports</span>
-        </button>
+        {!isStaffMode && (
+          <button
+            type="button"
+            onClick={() => handleSelect('reports')}
+            className={navItemClass(activeSection === 'reports')}
+          >
+            <FileBarChart2 className="w-4 h-4 shrink-0" />
+            <span className="truncate">Reports</span>
+          </button>
+        )}
 
         {!isStaffMode && (
           <button

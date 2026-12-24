@@ -11,11 +11,12 @@ import {
   Briefcase,
   Users,
   Trash2,
+  Download,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { StaffMember, StaffStatus } from '../../types';
+import { StaffMember, StaffStatus, TransactionStatus } from '../../types';
 import { computeStaffMetrics } from '../../services/staffStats';
-import { formatDate, formatDateTime, formatINR, todayISO } from '../../services/format';
+import { exportToCSV, formatDate, formatDateTime, formatINR, todayISO } from '../../services/format';
 import { MemberAvatar, StatusText } from '../common/StatusText';
 import { ConfirmDialog, Modal, PasswordConfirmDialog } from '../common/Modal';
 import { EmptyState } from '../common/EmptyState';
@@ -65,6 +66,104 @@ export const StaffPage: React.FC = () => {
   const [assignStaff, setAssignStaff] = useState<StaffMember | null>(null);
   const [assignSearch, setAssignSearch] = useState('');
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [sheetStaff, setSheetStaff] = useState<StaffMember | null>(null);
+  const [sheetDate, setSheetDate] = useState(todayISO());
+
+  const sheetRows = useMemo(() => {
+    if (!sheetStaff) return [];
+    const memberById = new Map(db.members.map((m) => [m.id, m]));
+    return db.transactions
+      .filter((t) => {
+        if (t.status !== TransactionStatus.Completed || t.direction !== 'credit') return false;
+        if (!t.dateTime.startsWith(sheetDate)) return false;
+        return (
+          t.processedById === sheetStaff.id ||
+          (!t.processedById && t.processedBy === sheetStaff.fullName)
+        );
+      })
+      .map((t) => {
+        const mem = memberById.get(t.memberId);
+        const isUpi = t.paymentMode === 'GPay / UPI';
+        return {
+          memberId: t.memberId,
+          accountLabel: `${t.accountType} · ${t.accountNumber}`,
+          memberName: t.memberName,
+          phone: mem?.mobile || '—',
+          cashAmount: isUpi ? 0 : t.amount,
+          upiAmount: isUpi ? t.amount : 0,
+        };
+      });
+  }, [sheetStaff, sheetDate, db.transactions, db.members]);
+
+  const downloadAgentSheetCSV = () => {
+    if (!sheetStaff) return;
+    exportToCSV(
+      `daily_sheet_${sheetStaff.id}_${sheetDate}.csv`,
+      ['Agent', 'Date', 'Member ID', 'Account / Type', 'Member Name', 'Phone', 'Cash Amount', 'UPI / GPay'],
+      sheetRows.map((r) => [
+        `${sheetStaff.fullName} (${sheetStaff.id})`,
+        sheetDate,
+        r.memberId,
+        r.accountLabel,
+        r.memberName,
+        r.phone,
+        r.cashAmount,
+        r.upiAmount,
+      ])
+    );
+    notify(`Downloaded collection sheet for ${sheetStaff.fullName} (${formatDate(sheetDate)}).`);
+  };
+
+  const openAgentSheetPDF = () => {
+    if (!sheetStaff) return;
+    const totalCash = sheetRows.reduce((s, r) => s + r.cashAmount, 0);
+    const totalUpi = sheetRows.reduce((s, r) => s + r.upiAmount, 0);
+    const agentLabel = `${sheetStaff.fullName} (${sheetStaff.id})`;
+    setSheetStaff(null);
+    setPrintDoc({
+      title: 'Agent-Wise Daily Collection Sheet',
+      subtitle: `${agentLabel} · ${formatDate(sheetDate)}`,
+      amountHighlight: {
+        label: 'Total Daily Collection',
+        value: formatINR(totalCash + totalUpi, true),
+      },
+      rows: [
+        { label: 'Agent Name', value: agentLabel, emphasis: true },
+        { label: 'Collection Date', value: formatDate(sheetDate), emphasis: true },
+        { label: 'Total Cash Collected', value: formatINR(totalCash, true), mono: true },
+        { label: 'Total GPay / UPI Collected', value: formatINR(totalUpi, true), mono: true },
+        { label: 'Total Entries', value: String(sheetRows.length), mono: true },
+      ],
+      table: {
+        headers: ['Member ID', 'Account / Type', 'Member Name', 'Phone', 'Cash Amount', 'UPI / GPay'],
+        rows: [
+          ...sheetRows.map((r) => ({
+            cells: [
+              r.memberId,
+              r.accountLabel,
+              r.memberName,
+              r.phone,
+              r.cashAmount > 0 ? formatINR(r.cashAmount, true) : '—',
+              r.upiAmount > 0 ? formatINR(r.upiAmount, true) : '—',
+            ],
+            rightAlign: [4, 5],
+          })),
+          {
+            cells: [
+              'TOTAL',
+              '',
+              `${sheetRows.length} collections`,
+              '',
+              formatINR(totalCash, true),
+              formatINR(totalUpi, true),
+            ],
+            rightAlign: [4, 5],
+          },
+        ],
+      },
+      onExportCSV: downloadAgentSheetCSV,
+    });
+  };
 
   const openAssignModal = (s: StaffMember) => {
     setAssignStaff(s);
@@ -391,6 +490,18 @@ export const StaffPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSheetStaff(s);
+                            setSheetDate(todayISO());
+                          }}
+                          title="Download daily collection sheet"
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#172E47] hover:bg-[#F8F6EF] rounded"
+                        >
+                          <Download className="w-3.5 h-3.5 text-[#B99A55]" />
+                          Sheet
+                        </button>
                         <button
                           type="button"
                           onClick={() => openAssignModal(s)}
@@ -1083,6 +1194,67 @@ export const StaffPage: React.FC = () => {
         description={`This will permanently delete ${confirmDelete?.fullName ?? ''} (${confirmDelete?.id ?? ''}) and unassign their members. Enter your Admin password to confirm.`}
         confirmLabel="Delete Staff"
       />
+
+      {/* Download Daily Collection Sheet Modal */}
+      <Modal
+        open={!!sheetStaff}
+        onClose={() => setSheetStaff(null)}
+        title={`Download Collection Sheet · ${sheetStaff?.fullName ?? ''}`}
+        subtitle={`Agent ${sheetStaff?.id ?? ''} · Select date (defaults to today)`}
+        size="sm"
+      >
+        {sheetStaff && (
+          <div className="space-y-4 text-xs">
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Collection Date
+              </label>
+              <input
+                type="date"
+                value={sheetDate}
+                onChange={(e) => setSheetDate(e.target.value)}
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+
+            <div className="p-3 bg-[#F8F6EF] border border-[#E2DAC6] rounded flex items-center justify-between">
+              <span className="text-[#5C6B7C]">Collections on {formatDate(sheetDate)}</span>
+              <span className="font-mono font-semibold text-[#172E47]">
+                {sheetRows.length} entries
+              </span>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-[#EFECE4]">
+              <button
+                type="button"
+                onClick={() => setSheetStaff(null)}
+                className="px-3.5 py-2 border border-[#DED8C9] rounded text-[#172E47]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={openAgentSheetPDF}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#172E47] text-[#172E47] hover:bg-[#F8F6EF] font-medium rounded"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print / PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  downloadAgentSheetCSV();
+                  setSheetStaff(null);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#172E47] hover:bg-[#1E3A5A] text-white font-medium rounded"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download Sheet
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
     </div>

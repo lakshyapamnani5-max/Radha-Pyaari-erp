@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { AdminLayout, AdminSection } from '../components/admin/AdminLayout';
-import { AdminDashboard } from '../components/admin/AdminDashboard';
 import { MembersPage } from '../components/admin/MembersPage';
 import { AddMemberPage } from '../components/admin/AddMemberPage';
 import { SavingsPage } from '../components/admin/SavingsPage';
@@ -12,7 +11,7 @@ import { TransactionsPage } from '../components/admin/TransactionsPage';
 import { ReportsPage } from '../components/admin/ReportsPage';
 
 export const StaffPortal: React.FC = () => {
-  const [section, setSection] = useState<AdminSection>('dashboard');
+  const [section, setSection] = useState<AdminSection>('members-all');
   const [preselectedMemberId, setPreselectedMemberId] = useState<string | undefined>(undefined);
 
   const openSavingsForMember = (memberId: string) => {
@@ -22,9 +21,8 @@ export const StaffPortal: React.FC = () => {
 
   const renderSection = () => {
     switch (section) {
-      case 'dashboard':
-        return <AdminDashboard onNavigate={setSection} />;
       case 'members-all':
+      default:
         return (
           <MembersPage
             onAddMember={() => setSection('members-add')}
@@ -76,10 +74,6 @@ export const StaffPortal: React.FC = () => {
         return <TransactionsPage />;
       case 'loans':
         return <LoansPage />;
-      case 'reports':
-        return <ReportsPage />;
-      default:
-        return <AdminDashboard onNavigate={setSection} />;
     }
   };
 
@@ -88,7 +82,7 @@ export const StaffPortal: React.FC = () => {
       mode="staff"
       activeSection={section}
       onNavigate={(next) => {
-        if (next === 'staff' || next === 'settings') return;
+        if (next === 'dashboard' || next === 'staff' || next === 'settings' || next === 'reports') return;
         if (next !== 'savings-open') setPreselectedMemberId(undefined);
         setSection(next);
       }}
