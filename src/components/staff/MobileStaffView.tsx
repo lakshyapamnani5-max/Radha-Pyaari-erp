@@ -387,7 +387,9 @@ export const MobileStaffView: React.FC = () => {
                 {tab === 'customers' && (
                   <div className="rounded-2xl bg-gradient-to-br from-[#204569] via-[#133252] to-[#0D233A] p-4 text-white shadow-[0_8px_20px_rgba(17,44,72,0.18)]">
                     <div className="flex items-center justify-between">
-                      <p className="text-xs font-medium text-white/85">Today's Collection</p>
+                      <p className="text-xs font-medium text-white/85">
+                        Today's Collection · {formatDate(todayISO())}
+                      </p>
                       <span className="text-[11px] font-mono text-[#E0C178]">
                         {todayStats.count} entries
                       </span>
