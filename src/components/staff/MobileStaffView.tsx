@@ -57,19 +57,19 @@ export const MobileStaffView: React.FC = () => {
 
   const todayStats = useMemo(() => {
     const today = todayISO();
-    const todayCredits = db.transactions.filter(
+    const todayCredits = (db.transactions ?? []).filter(
       (t) =>
         t.status === TransactionStatus.Completed &&
         t.direction === 'credit' &&
-        t.dateTime.startsWith(today) &&
+        (t.dateTime ?? '').startsWith(today) &&
         (t.processedById === session?.userId || (!t.processedById && t.processedBy === session?.name))
     );
     const cash = todayCredits
       .filter((t) => t.paymentMode !== 'GPay / UPI')
-      .reduce((s, t) => s + t.amount, 0);
+      .reduce((s, t) => s + (Number(t.amount) || 0), 0);
     const upi = todayCredits
       .filter((t) => t.paymentMode === 'GPay / UPI')
-      .reduce((s, t) => s + t.amount, 0);
+      .reduce((s, t) => s + (Number(t.amount) || 0), 0);
     return {
       total: cash + upi,
       cash,
@@ -80,12 +80,13 @@ export const MobileStaffView: React.FC = () => {
 
   const filteredMembers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return db.members;
-    return db.members.filter(
+    const members = db.members ?? [];
+    if (!q) return members;
+    return members.filter(
       (m) =>
-        m.fullName.toLowerCase().includes(q) ||
-        m.id.toLowerCase().includes(q) ||
-        m.mobile.includes(q)
+        (m.fullName ?? '').toLowerCase().includes(q) ||
+        (m.id ?? '').toLowerCase().includes(q) ||
+        (m.mobile ?? '').includes(q)
     );
   }, [db.members, search]);
 

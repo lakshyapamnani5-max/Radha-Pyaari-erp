@@ -1,7 +1,7 @@
 import { ref, get, onValue, set, runTransaction, goOnline } from 'firebase/database';
 import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 import { rtdb, firestore } from '../firebase';
-import { AppDatabase, FDScheme, RDAccount, RDInstallment, StaffMember, StaffStatus } from '../types';
+import { AppDatabase, FDScheme, PersonalLoan, RDAccount, RDInstallment, StaffMember, StaffStatus } from '../types';
 import { createDefaultSettings, createEmptyDatabase } from './storage';
 
 const RTDB_ROOT_PATH = 'radha_pyaari/db';
@@ -53,6 +53,11 @@ export function normalizeDatabase(raw: unknown): AppDatabase {
     installments: toArray<RDInstallment>(rd.installments),
   }));
 
+  const loans = toArray<PersonalLoan>(r.loans).map((l) => ({
+    ...l,
+    payments: toArray(l.payments),
+  }));
+
   return {
     version: r.version ?? base.version,
     admin: r.admin?.email ? r.admin : base.admin,
@@ -63,7 +68,13 @@ export function normalizeDatabase(raw: unknown): AppDatabase {
     mdAccounts: toArray(r.mdAccounts),
     fdAccounts: toArray(r.fdAccounts),
     rdAccounts,
+    loans,
     transactions: toArray(r.transactions),
+    accountingLedgers:
+      r.accountingLedgers && toArray(r.accountingLedgers).length > 0
+        ? toArray(r.accountingLedgers)
+        : base.accountingLedgers,
+    accountingVouchers: toArray(r.accountingVouchers),
     settings: mergedSettings,
     counters: {
       ...base.counters,
