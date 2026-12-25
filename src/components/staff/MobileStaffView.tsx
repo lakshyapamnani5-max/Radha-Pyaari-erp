@@ -14,8 +14,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { AccountStatus, Member, PaymentMode } from '../../types';
-import { formatDate, formatINR } from '../../services/format';
+import { AccountStatus, Member, PaymentMode, TransactionStatus } from '../../types';
+import { formatDate, formatINR, todayISO } from '../../services/format';
 import { MemberAvatar, StatusText } from '../common/StatusText';
 import { Modal } from '../common/Modal';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
@@ -54,6 +54,29 @@ export const MobileStaffView: React.FC = () => {
   const [amount, setAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('Cash');
   const [remarks, setRemarks] = useState('');
+
+  const todayStats = useMemo(() => {
+    const today = todayISO();
+    const todayCredits = db.transactions.filter(
+      (t) =>
+        t.status === TransactionStatus.Completed &&
+        t.direction === 'credit' &&
+        t.dateTime.startsWith(today) &&
+        (t.processedById === session?.userId || (!t.processedById && t.processedBy === session?.name))
+    );
+    const cash = todayCredits
+      .filter((t) => t.paymentMode !== 'GPay / UPI')
+      .reduce((s, t) => s + t.amount, 0);
+    const upi = todayCredits
+      .filter((t) => t.paymentMode === 'GPay / UPI')
+      .reduce((s, t) => s + t.amount, 0);
+    return {
+      total: cash + upi,
+      cash,
+      upi,
+      count: todayCredits.length,
+    };
+  }, [db.transactions, session]);
 
   const filteredMembers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -360,6 +383,24 @@ export const MobileStaffView: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-3">
+                {tab === 'customers' && (
+                  <div className="rounded-2xl bg-gradient-to-br from-[#204569] via-[#133252] to-[#0D233A] p-4 text-white shadow-[0_8px_20px_rgba(17,44,72,0.18)]">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-medium text-white/85">Today's Collection</p>
+                      <span className="text-[11px] font-mono text-[#E0C178]">
+                        {todayStats.count} entries
+                      </span>
+                    </div>
+                    <p className="text-2xl font-bold tracking-tight tabular-nums mt-1.5">
+                      {formatINR(todayStats.total, true)}
+                    </p>
+                    <div className="mt-2.5 pt-2.5 border-t border-white/15 flex items-center justify-between text-[11px] text-[#D3DCE6] font-mono">
+                      <span>Cash: {formatINR(todayStats.cash, true)}</span>
+                      <span>GPay/UPI: {formatINR(todayStats.upi, true)}</span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="relative">
                   <Search className="w-4 h-4 text-[#5C6B7C] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
