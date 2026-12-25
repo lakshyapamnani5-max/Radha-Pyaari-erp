@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ArrowDownLeft,
   ArrowUpRight,
+  ArrowLeft,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
@@ -28,6 +29,7 @@ export const MobileStaffView: React.FC = () => {
   const {
     session,
     logout,
+    returnToAdmin,
     notify,
     savingsDeposit,
     recordMDCollection,
@@ -196,14 +198,29 @@ export const MobileStaffView: React.FC = () => {
             {session?.name ?? 'Field Agent'} ({session?.userId ?? 'STAFF'})
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleLogout}
-          aria-label="Logout"
-          className="p-2 text-[#E5B8B8] hover:text-white rounded-lg"
-        >
-          <LogOut className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-2">
+          {session?.impersonatedByAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                returnToAdmin();
+                navigate('/admin', { replace: true });
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#8C6D2E] rounded-lg"
+            >
+              <ArrowLeft className="w-3 h-3" />
+              Admin
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Logout"
+            className="p-2 text-[#E5B8B8] hover:text-white rounded-lg"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
       </header>
 
       {/* Main Content */}

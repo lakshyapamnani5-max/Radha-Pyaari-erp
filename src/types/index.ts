@@ -75,6 +75,7 @@ export interface AuthSession {
   name: string;
   email?: string;
   loggedInAt: string;
+  impersonatedByAdmin?: boolean;
 }
 
 export interface StaffMember {

@@ -103,6 +103,7 @@ interface AppContextValue {
   loginStaff: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   loginAsStaff: (staffId: string) => { ok: boolean; error?: string };
   loginAsMember: (memberId: string) => { ok: boolean; error?: string };
+  returnToAdmin: () => void;
   loginMember: (
     email: string,
     password: string
@@ -636,6 +637,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         name: staffMember.fullName,
         email: staffMember.email,
         loggedInAt: new Date().toISOString(),
+        impersonatedByAdmin: true,
       };
       setSession(nextSession);
       saveSession(nextSession);
@@ -660,6 +662,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         name: member.fullName,
         email: member.email,
         loggedInAt: new Date().toISOString(),
+        impersonatedByAdmin: true,
       };
       setSession(nextSession);
       saveSession(nextSession);
@@ -668,6 +671,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [session, notify]
   );
+
+  const returnToAdmin = useCallback(() => {
+    const nextSession: AuthSession = {
+      role: UserRole.Admin,
+      userId: 'ADMIN',
+      name: dbRef.current.admin.name,
+      email: dbRef.current.admin.email,
+      loggedInAt: new Date().toISOString(),
+    };
+    setSession(nextSession);
+    saveSession(nextSession);
+    notify('Returned to Admin ERP.', 'info');
+  }, [notify]);
 
   const loginMember = useCallback(async (email: string, password: string) => {
     const normalized = email.trim().toLowerCase();
@@ -3154,6 +3170,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loginStaff,
         loginAsStaff,
         loginAsMember,
+        returnToAdmin,
         loginMember,
         completeMemberPasswordChange,
         logout,

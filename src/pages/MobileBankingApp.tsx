@@ -29,7 +29,7 @@ import { AccountStatus } from '../types';
 export type MobileView = 'home' | 'accounts' | 'services' | 'fd' | 'rd' | 'md' | 'loans' | 'profile';
 
 export const MobileBankingApp: React.FC = () => {
-  const { db, session, completeMemberPasswordChange, logout, notify } = useApp();
+  const { db, session, completeMemberPasswordChange, logout, returnToAdmin, notify } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -151,6 +151,23 @@ export const MobileBankingApp: React.FC = () => {
     <div className="min-h-screen bg-[#F2ECE0] flex items-center justify-center md:py-5 md:px-4">
       {/* Authentic Mobile Frame centered on desktop, full-bleed on mobile */}
       <div className="w-full md:max-w-[430px] min-h-screen md:min-h-[820px] md:max-h-[900px] bg-[#FBF8F1] md:rounded-[34px] md:border md:border-[#E2D8C2] md:shadow-[0_24px_60px_rgba(17,44,72,0.14)] flex flex-col relative overflow-hidden">
+        {session?.impersonatedByAdmin && (
+          <div className="bg-[#8C6D2E] text-white px-4 py-2 flex items-center justify-between text-xs no-print shrink-0">
+            <span className="font-medium truncate">
+              Viewing as {member.fullName}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                returnToAdmin();
+                navigate('/admin', { replace: true });
+              }}
+              className="px-2.5 py-1 bg-white/20 hover:bg-white/30 rounded font-semibold shrink-0"
+            >
+              ← Back to Admin
+            </button>
+          </div>
+        )}
         {/* Scrollable Viewport */}
         <div className="flex-1 overflow-y-auto pb-28">
           {view === 'home' && (

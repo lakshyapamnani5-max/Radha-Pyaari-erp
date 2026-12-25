@@ -20,6 +20,7 @@ import {
   ArchiveX,
   RotateCcw,
   BookOpen,
+  ArrowLeft,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { BrandLogo } from '../common/BrandLogo';
@@ -96,7 +97,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   children,
 }) => {
   const isStaffMode = mode === 'staff';
-  const { session, logout, notify } = useApp();
+  const { session, logout, returnToAdmin, notify } = useApp();
   const navigate = useNavigate();
 
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -483,6 +484,19 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-4 shrink-0">
+            {session?.impersonatedByAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  returnToAdmin();
+                  navigate('/admin', { replace: true });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#8C6D2E] hover:bg-[#735822] rounded whitespace-nowrap"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back to Admin
+              </button>
+            )}
             <PWAInstallButton variant="compact" />
             <span className="hidden md:inline-flex items-center gap-1.5 text-xs text-[#5C6B7C] whitespace-nowrap">
               <Calendar className="w-3.5 h-3.5 text-[#B99A55]" />
