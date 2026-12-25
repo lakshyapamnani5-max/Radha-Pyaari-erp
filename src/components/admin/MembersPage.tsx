@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Search,
   Eye,
@@ -15,6 +16,7 @@ import {
   KeyRound,
   RefreshCw,
   EyeOff,
+  LogIn,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { KycStatus, Member, MemberCategory, MemberStatus, MembershipType, StaffStatus, UserRole } from '../../types';
@@ -58,8 +60,10 @@ export const MembersPage: React.FC<MembersPageProps> = ({
     resetAllMemberPasswords,
     toggleMemberStatus,
     deleteMember,
+    loginAsMember,
     notify,
   } = useApp();
+  const navigate = useNavigate();
   const db = useScopedDb();
   const reqFields = {
     ...DEFAULT_MEMBER_FORM_REQUIRED_FIELDS,
@@ -718,14 +722,29 @@ export const MembersPage: React.FC<MembersPageProps> = ({
                           <Power className="w-3.5 h-3.5" />
                         </button>
                         {session?.role === UserRole.Admin && (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDelete(m)}
-                            title="Delete member"
-                            className="p-1.5 text-[#991B1B] hover:bg-[#FEF2F2] rounded"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = loginAsMember(m.id);
+                                if (res.ok) navigate('/mobilebanking', { replace: true });
+                                else notify(res.error || 'Could not switch to customer.', 'error');
+                              }}
+                              title="Login as this customer"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#166534] bg-[#F0FDF4] hover:bg-[#DCFCE7] rounded"
+                            >
+                              <LogIn className="w-3 h-3" />
+                              Login
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDelete(m)}
+                              title="Delete member"
+                              className="p-1.5 text-[#991B1B] hover:bg-[#FEF2F2] rounded"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>

@@ -102,6 +102,7 @@ interface AppContextValue {
   loginAdmin: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   loginStaff: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   loginAsStaff: (staffId: string) => { ok: boolean; error?: string };
+  loginAsMember: (memberId: string) => { ok: boolean; error?: string };
   loginMember: (
     email: string,
     password: string
@@ -639,6 +640,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSession(nextSession);
       saveSession(nextSession);
       notify(`Logged in as ${staffMember.fullName} (${staffMember.id}).`);
+      return { ok: true };
+    },
+    [session, notify]
+  );
+
+  const loginAsMember = useCallback(
+    (memberId: string) => {
+      if (session?.role !== UserRole.Admin) {
+        return { ok: false, error: 'Only Admin can switch to a customer account.' };
+      }
+      const member = dbRef.current.members.find((m) => m.id === memberId);
+      if (!member) {
+        return { ok: false, error: 'Customer account not found.' };
+      }
+      const nextSession: AuthSession = {
+        role: UserRole.Member,
+        userId: member.id,
+        name: member.fullName,
+        email: member.email,
+        loggedInAt: new Date().toISOString(),
+      };
+      setSession(nextSession);
+      saveSession(nextSession);
+      notify(`Logged in as ${member.fullName} (${member.id}).`);
       return { ok: true };
     },
     [session, notify]
@@ -3128,6 +3153,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loginAdmin,
         loginStaff,
         loginAsStaff,
+        loginAsMember,
         loginMember,
         completeMemberPasswordChange,
         logout,
