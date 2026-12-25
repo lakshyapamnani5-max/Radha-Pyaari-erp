@@ -101,6 +101,7 @@ interface AppContextValue {
   // Auth
   loginAdmin: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   loginStaff: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  loginAsStaff: (staffId: string) => { ok: boolean; error?: string };
   loginMember: (
     email: string,
     password: string
@@ -616,6 +617,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: true };
     },
     [notify]
+  );
+
+  const loginAsStaff = useCallback(
+    (staffId: string) => {
+      if (session?.role !== UserRole.Admin) {
+        return { ok: false, error: 'Only Admin can switch to a staff account.' };
+      }
+      const staffMember = dbRef.current.staff.find((s) => s.id === staffId);
+      if (!staffMember) {
+        return { ok: false, error: 'Staff account not found.' };
+      }
+      const nextSession: AuthSession = {
+        role: UserRole.Staff,
+        userId: staffMember.id,
+        name: staffMember.fullName,
+        email: staffMember.email,
+        loggedInAt: new Date().toISOString(),
+      };
+      setSession(nextSession);
+      saveSession(nextSession);
+      notify(`Logged in as ${staffMember.fullName} (${staffMember.id}).`);
+      return { ok: true };
+    },
+    [session, notify]
   );
 
   const loginMember = useCallback(async (email: string, password: string) => {
@@ -3077,6 +3102,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dismissToast,
         loginAdmin,
         loginStaff,
+        loginAsStaff,
         loginMember,
         completeMemberPasswordChange,
         logout,

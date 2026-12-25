@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   UserPlus,
   Search,
@@ -12,6 +13,7 @@ import {
   Users,
   Trash2,
   Download,
+  LogIn,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { StaffMember, StaffStatus, TransactionStatus } from '../../types';
@@ -23,7 +25,8 @@ import { EmptyState } from '../common/EmptyState';
 import { downloadElementAsPDF, PrintableLetterhead, PrintModal, PrintPayload } from '../common/PrintModal';
 
 export const StaffPage: React.FC = () => {
-  const { db, registerStaff, updateStaff, toggleStaffStatus, deleteStaff, assignMembersToStaff, notify } = useApp();
+  const { db, registerStaff, updateStaff, toggleStaffStatus, deleteStaff, assignMembersToStaff, loginAsStaff, notify } = useApp();
+  const navigate = useNavigate();
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -512,6 +515,19 @@ export const StaffPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = loginAsStaff(s.id);
+                            if (res.ok) navigate('/staff', { replace: true });
+                            else notify(res.error || 'Could not switch to staff.', 'error');
+                          }}
+                          title="Login as this staff / agent"
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#166534] bg-[#F0FDF4] hover:bg-[#DCFCE7] rounded"
+                        >
+                          <LogIn className="w-3 h-3" />
+                          Login
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
