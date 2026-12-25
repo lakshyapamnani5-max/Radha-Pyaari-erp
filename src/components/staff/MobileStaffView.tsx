@@ -42,6 +42,7 @@ export const MobileStaffView: React.FC = () => {
   const [tab, setTab] = useState<MobileStaffTab>('customers');
   const [search, setSearch] = useState('');
   const [selectedMemberId, setSelectedMemberId] = useState('');
+  const [todayModalOpen, setTodayModalOpen] = useState(false);
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
 
   const [collectTarget, setCollectTarget] = useState<{
@@ -77,6 +78,7 @@ export const MobileStaffView: React.FC = () => {
       cash,
       upi,
       count: todayCredits.length,
+      txns: todayCredits,
     };
   }, [db.transactions, session]);
 
@@ -402,13 +404,17 @@ export const MobileStaffView: React.FC = () => {
             ) : (
               <div className="space-y-3">
                 {tab === 'customers' && (
-                  <div className="rounded-2xl bg-gradient-to-br from-[#204569] via-[#133252] to-[#0D233A] p-4 text-white shadow-[0_8px_20px_rgba(17,44,72,0.18)]">
+                  <button
+                    type="button"
+                    onClick={() => setTodayModalOpen(true)}
+                    className="w-full text-left rounded-2xl bg-gradient-to-br from-[#204569] via-[#133252] to-[#0D233A] p-4 text-white shadow-[0_8px_20px_rgba(17,44,72,0.18)] active:scale-[0.99] transition-transform"
+                  >
                     <div className="flex items-center justify-between">
                       <p className="text-xs font-medium text-white/85">
                         Today's Collection · {formatDate(todayISO())}
                       </p>
                       <span className="text-[11px] font-mono text-[#E0C178]">
-                        {todayStats.count} entries
+                        {todayStats.count} entries →
                       </span>
                     </div>
                     <p className="text-2xl font-bold tracking-tight tabular-nums mt-1.5">
@@ -418,7 +424,7 @@ export const MobileStaffView: React.FC = () => {
                       <span>Cash: {formatINR(todayStats.cash, true)}</span>
                       <span>GPay/UPI: {formatINR(todayStats.upi, true)}</span>
                     </div>
-                  </div>
+                  </button>
                 )}
 
                 <div className="relative">
@@ -595,6 +601,44 @@ export const MobileStaffView: React.FC = () => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Today's Transactions Modal */}
+      <Modal
+        open={todayModalOpen}
+        onClose={() => setTodayModalOpen(false)}
+        title={`Today's Transactions · ${formatDate(todayISO())}`}
+        subtitle={`Total: ${formatINR(todayStats.total, true)} (Cash: ${formatINR(
+          todayStats.cash,
+          true
+        )} · GPay/UPI: ${formatINR(todayStats.upi, true)})`}
+        size="md"
+      >
+        {todayStats.txns.length === 0 ? (
+          <p className="py-6 text-center text-xs text-[#5C6B7C]">
+            No collections recorded today.
+          </p>
+        ) : (
+          <div className="divide-y divide-[#EFECE4] max-h-80 overflow-y-auto text-xs">
+            {todayStats.txns.map((t) => (
+              <div key={t.id} className="py-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-semibold text-[#172E47] truncate">{t.memberName}</p>
+                  <p className="text-[11px] font-mono text-[#5C6B7C] truncate">
+                    {t.type} · {t.accountNumber} · {t.paymentMode ?? 'Cash'}
+                  </p>
+                  <p className="text-[10px] font-mono text-[#8C6D2E]">{t.referenceNo}</p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="font-mono font-bold text-[#166534] tabular-nums">
+                    +{formatINR(t.amount, true)}
+                  </p>
+                  <StatusText status={t.status} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </Modal>
 
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
