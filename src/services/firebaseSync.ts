@@ -1,7 +1,7 @@
 import { ref, get, onValue, set, runTransaction, goOnline } from 'firebase/database';
 import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 import { rtdb, firestore } from '../firebase';
-import { AppDatabase, FDScheme, PersonalLoan, RDAccount, RDInstallment, StaffMember, StaffStatus } from '../types';
+import { AppDatabase, FDScheme, LoanEMIPayment, PersonalLoan, RDAccount, RDInstallment, StaffMember, StaffStatus } from '../types';
 import { createDefaultSettings, createEmptyDatabase } from './storage';
 
 const RTDB_ROOT_PATH = 'radha_pyaari/db';
@@ -55,7 +55,7 @@ export function normalizeDatabase(raw: unknown): AppDatabase {
 
   const loans = toArray<PersonalLoan>(r.loans).map((l) => ({
     ...l,
-    payments: toArray(l.payments),
+    payments: toArray<LoanEMIPayment>(l.payments),
   }));
 
   return {
