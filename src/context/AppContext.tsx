@@ -16,6 +16,7 @@ import {
   MemberCategory,
   MemberStatus,
   PaymentMode,
+  PersonalLoan,
   RDAccount,
   SavingsAccount,
   SavingsInterestCreditRecord,
@@ -263,6 +264,24 @@ interface AppContextValue {
     narration: string;
   }) => { ok: boolean; error?: string; voucher?: AccountingVoucher };
   deleteAccountingVoucher: (voucherId: string) => void;
+
+  // Personal Loans
+  issuePersonalLoan: (input: {
+    memberId: string;
+    principalAmount: number;
+    interestRate: number;
+    tenureMonths: number;
+    issuedDate: string;
+    paymentMode?: PaymentMode;
+    remarks?: string;
+  }) => { ok: boolean; error?: string; loan?: PersonalLoan; txn?: TransactionRecord };
+  collectLoanEMI: (input: {
+    loanId: string;
+    amount: number;
+    paymentMode?: PaymentMode;
+    date?: string;
+    remarks?: string;
+  }) => { ok: boolean; error?: string; txn?: TransactionRecord };
 
   // Transactions
   reverseTransaction: (transactionId: string, reason: string) => { ok: boolean; error?: string; reversal?: TransactionRecord };
@@ -2704,6 +2723,197 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitDb, notify]
   );
 
+  // PERSONAL LOANS
+  const issuePersonalLoan = useCallback(
+    (input: {
+      memberId: string;
+      principalAmount: number;
+      interestRate: number;
+      tenureMonths: number;
+      issuedDate: string;
+      paymentMode?: PaymentMode;
+      remarks?: string;
+    }) => {
+      const principal = Math.round((Number(input.principalAmount) || 0) * 100) / 100;
+      const rate = Math.max(0, Number(input.interestRate) || 0);
+      const tenure = Math.max(1, Math.round(Number(input.tenureMonths) || 1));
+      if (!input.memberId) return { ok: false, error: 'Select a member.' };
+      if (principal <= 0) return { ok: false, error: 'Enter a valid loan amount.' };
+
+      const totalInterest = Math.round(principal * (rate / 100) * (tenure / 12) * 100) / 100;
+      const totalPayable = Math.round((principal + totalInterest) * 100) / 100;
+      const emiAmount = Math.round((totalPayable / tenure) * 100) / 100;
+
+      const nextLoanSeq = (dbRef.current.counters.loan ?? 500000) + 1;
+      const loanNumber = `RP-LN-${nextLoanSeq}`;
+      const member = dbRef.current.members.find((m) => m.id === input.memberId);
+      const { ref, nextCounter } = nextTxnRef(dbRef.current);
+
+      const loan: PersonalLoan = {
+        id: `ln-${Date.now()}`,
+        loanNumber,
+        memberId: input.memberId,
+        principalAmount: principal,
+        interestRate: rate,
+        tenureMonths: tenure,
+        issuedDate: input.issuedDate || todayISO(),
+        emiAmount,
+        totalInterest,
+        totalPayable,
+        totalPaid: 0,
+        remainingBalance: totalPayable,
+        status: 'Active',
+        payments: [],
+        remarks: input.remarks?.trim() || undefined,
+        issuedById: session?.userId ?? 'ADMIN',
+        issuedByName: session?.name ?? 'Admin',
+        createdAt: new Date().toISOString(),
+      };
+
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: input.memberId,
+        memberName: member?.fullName ?? input.memberId,
+        accountNumber: loanNumber,
+        accountType: 'LN',
+        type: TransactionType.LoanDisbursal,
+        direction: 'debit',
+        amount: principal,
+        paymentMode: input.paymentMode ?? 'Cash',
+        balanceAfter: totalPayable,
+        dateTime: new Date().toISOString(),
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
+        remarks:
+          input.remarks?.trim() ||
+          `Personal Loan issued (${tenure}m @ ${rate}% p.a., EMI ₹${emiAmount.toLocaleString('en-IN')})`,
+      };
+
+      commitDb((prev) => {
+        const seq = (prev.counters.loan ?? 500000) + 1;
+        const mergedLoanNo = (prev.loans ?? []).some((l) => l.loanNumber === loan.loanNumber)
+          ? `RP-LN-${seq}`
+          : loan.loanNumber;
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter };
+        return {
+          ...prev,
+          loans: [{ ...loan, loanNumber: mergedLoanNo }, ...(prev.loans ?? [])],
+          transactions: [
+            { ...txn, accountNumber: mergedLoanNo, referenceNo: tSeq.ref },
+            ...prev.transactions,
+          ],
+          counters: {
+            ...prev.counters,
+            loan: Math.max(prev.counters.loan ?? 500000, seq, nextLoanSeq),
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
+          },
+        };
+      });
+
+      notify(`Personal Loan ${loanNumber} issued for ₹${principal.toLocaleString('en-IN')}.`);
+      return { ok: true, loan, txn };
+    },
+    [commitDb, notify, session]
+  );
+
+  const collectLoanEMI = useCallback(
+    (input: {
+      loanId: string;
+      amount: number;
+      paymentMode?: PaymentMode;
+      date?: string;
+      remarks?: string;
+    }) => {
+      const loan = (dbRef.current.loans ?? []).find((l) => l.id === input.loanId);
+      if (!loan) return { ok: false, error: 'Loan not found.' };
+      const amt = Math.round((Number(input.amount) || 0) * 100) / 100;
+      if (!Number.isFinite(amt) || amt <= 0) {
+        return { ok: false, error: 'Enter a valid EMI amount greater than zero.' };
+      }
+      if (amt > loan.remainingBalance) {
+        return {
+          ok: false,
+          error: `Amount cannot exceed remaining balance (₹${loan.remainingBalance.toLocaleString('en-IN')}).`,
+        };
+      }
+
+      const member = dbRef.current.members.find((m) => m.id === loan.memberId);
+      const { ref, nextCounter } = nextTxnRef(dbRef.current);
+      const newPaid = Math.round((loan.totalPaid + amt) * 100) / 100;
+      const newRemaining = Math.max(0, Math.round((loan.remainingBalance - amt) * 100) / 100);
+      const nowIso = input.date ? `${input.date}T12:00:00.000Z` : new Date().toISOString();
+
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: loan.memberId,
+        memberName: member?.fullName ?? loan.memberId,
+        accountNumber: loan.loanNumber,
+        accountType: 'LN',
+        type: TransactionType.LoanEMICollection,
+        direction: 'credit',
+        amount: amt,
+        paymentMode: input.paymentMode ?? 'Cash',
+        balanceAfter: newRemaining,
+        dateTime: nowIso,
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
+        commissionEarned: computeStaffCommission(amt),
+        remarks:
+          input.remarks?.trim() ||
+          `Personal Loan EMI collected (Remaining: ₹${newRemaining.toLocaleString('en-IN')})`,
+      };
+
+      commitDb((prev) => {
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter };
+        const mergedTxn = { ...txn, referenceNo: tSeq.ref };
+        return {
+          ...prev,
+          loans: (prev.loans ?? []).map((l) => {
+            if (l.id !== input.loanId) return l;
+            const latestPaid = Math.round((l.totalPaid + amt) * 100) / 100;
+            const latestRem = Math.max(0, Math.round((l.remainingBalance - amt) * 100) / 100);
+            return {
+              ...l,
+              totalPaid: latestPaid,
+              remainingBalance: latestRem,
+              status: latestRem <= 0 ? 'Closed' : 'Active',
+              payments: [
+                {
+                  id: `lnp-${Date.now()}`,
+                  referenceNo: tSeq.ref,
+                  dateTime: nowIso,
+                  amount: amt,
+                  balanceAfter: latestRem,
+                  paymentMode: input.paymentMode ?? 'Cash',
+                  processedBy: session?.name ?? 'Admin',
+                  remarks: input.remarks?.trim() || undefined,
+                },
+                ...l.payments,
+              ],
+            };
+          }),
+          transactions: [mergedTxn, ...prev.transactions],
+          counters: {
+            ...prev.counters,
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
+          },
+        };
+      });
+
+      notify(`Collected EMI of ₹${amt.toLocaleString('en-IN')} for ${loan.loanNumber}.`);
+      return { ok: true, txn };
+    },
+    [commitDb, notify, session, computeStaffCommission]
+  );
+
   // TRANSACTIONS — IMMUTABLE LEDGER WITH REVERSALS ONLY
   const reverseTransaction = useCallback(
     (transactionId: string, reason: string) => {
@@ -2907,6 +3117,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateLedgerOpeningBalance,
         addAccountingVoucher,
         deleteAccountingVoucher,
+        issuePersonalLoan,
+        collectLoanEMI,
         reverseTransaction,
         updateSettings,
         clearAllTransactions,

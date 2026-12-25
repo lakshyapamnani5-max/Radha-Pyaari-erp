@@ -59,6 +59,8 @@ export enum TransactionType {
   RDCollection = 'RD Collection',
   InterestCredit = 'Interest Credit',
   LienCollection = 'Lien Repayment',
+  LoanDisbursal = 'Personal Loan Disbursal',
+  LoanEMICollection = 'Loan EMI Collection',
   Reversal = 'Reversal',
 }
 
@@ -289,13 +291,45 @@ export interface RDAccount {
 
 export type PaymentMode = 'Cash' | 'GPay / UPI';
 
+export interface LoanEMIPayment {
+  id: string;
+  referenceNo: string;
+  dateTime: string;
+  amount: number;
+  balanceAfter: number;
+  paymentMode?: PaymentMode;
+  processedBy: string;
+  remarks?: string;
+}
+
+export interface PersonalLoan {
+  id: string;
+  loanNumber: string; // RP-LN-500001
+  memberId: string;
+  principalAmount: number;
+  interestRate: number; // % p.a.
+  tenureMonths: number;
+  issuedDate: string; // YYYY-MM-DD
+  emiAmount: number;
+  totalInterest: number;
+  totalPayable: number;
+  totalPaid: number;
+  remainingBalance: number;
+  status: 'Active' | 'Closed';
+  payments: LoanEMIPayment[];
+  remarks?: string;
+  issuedById?: string;
+  issuedByName?: string;
+  createdAt: string;
+}
+
 export interface TransactionRecord {
   id: string;
   referenceNo: string; // TXN-2026-00001
   memberId: string;
   memberName: string;
   accountNumber: string;
-  accountType: 'SB' | 'MD' | 'FD' | 'RD';
+  accountType: 'SB' | 'MD' | 'FD' | 'RD' | 'LN';
   type: TransactionType;
   direction: 'credit' | 'debit';
   amount: number;
@@ -395,6 +429,7 @@ export interface AppDatabase {
   mdAccounts: MDAccount[];
   fdAccounts: FDAccount[];
   rdAccounts: RDAccount[];
+  loans?: PersonalLoan[];
   transactions: TransactionRecord[];
   accountingLedgers?: AccountingLedger[];
   accountingVouchers?: AccountingVoucher[];
@@ -406,6 +441,7 @@ export interface AppDatabase {
     md: number;
     fd: number;
     rd: number;
+    loan?: number;
     txn: number;
     voucher?: number;
   };

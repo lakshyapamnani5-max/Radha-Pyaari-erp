@@ -27,6 +27,7 @@ export function useScopedDb(): AppDatabase {
       mdAccounts: db.mdAccounts.filter((a) => memberIds.has(a.memberId)),
       fdAccounts: db.fdAccounts.filter((a) => memberIds.has(a.memberId)),
       rdAccounts: db.rdAccounts.filter((a) => memberIds.has(a.memberId)),
+      loans: (db.loans ?? []).filter((l) => memberIds.has(l.memberId)),
       transactions: db.transactions.filter((t) => memberIds.has(t.memberId)),
     };
   }, [db, session]);

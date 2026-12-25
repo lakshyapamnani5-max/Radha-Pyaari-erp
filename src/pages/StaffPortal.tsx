@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AdminLayout, AdminSection } from '../components/admin/AdminLayout';
+import { MobileStaffView } from '../components/staff/MobileStaffView';
 import { MembersPage } from '../components/admin/MembersPage';
 import { AddMemberPage } from '../components/admin/AddMemberPage';
 import { SavingsPage } from '../components/admin/SavingsPage';
@@ -13,6 +14,21 @@ import { ReportsPage } from '../components/admin/ReportsPage';
 export const StaffPortal: React.FC = () => {
   const [section, setSection] = useState<AdminSection>('members-all');
   const [preselectedMemberId, setPreselectedMemberId] = useState<string | undefined>(undefined);
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  if (isMobile) {
+    return <MobileStaffView />;
+  }
 
   const openSavingsForMember = (memberId: string) => {
     setPreselectedMemberId(memberId);

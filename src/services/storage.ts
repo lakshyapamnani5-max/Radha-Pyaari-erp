@@ -165,6 +165,7 @@ export function createEmptyDatabase(): AppDatabase {
     mdAccounts: [],
     fdAccounts: [],
     rdAccounts: [],
+    loans: [],
     transactions: [],
     accountingLedgers: createDefaultLedgers(),
     accountingVouchers: [],
@@ -176,6 +177,7 @@ export function createEmptyDatabase(): AppDatabase {
       md: 200000,
       fd: 300000,
       rd: 400000,
+      loan: 500000,
       txn: 0,
       voucher: 0,
     },
@@ -203,6 +205,7 @@ export function loadDatabase(): AppDatabase {
     return {
       ...parsed,
       staff: Array.isArray(parsed.staff) ? parsed.staff : [],
+      loans: Array.isArray(parsed.loans) ? parsed.loans : [],
       accountingLedgers:
         Array.isArray(parsed.accountingLedgers) && parsed.accountingLedgers.length > 0
           ? parsed.accountingLedgers

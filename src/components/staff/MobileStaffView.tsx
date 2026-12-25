@@ -1,0 +1,542 @@
+import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Users,
+  IndianRupee,
+  FileText,
+  UserPlus,
+  LogOut,
+  Search,
+  ChevronRight,
+  ChevronLeft,
+  ArrowDownLeft,
+  ArrowUpRight,
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { useScopedDb } from '../../hooks/useScopedDb';
+import { AccountStatus, Member, PaymentMode } from '../../types';
+import { formatDate, formatINR } from '../../services/format';
+import { MemberAvatar, StatusText } from '../common/StatusText';
+import { Modal } from '../common/Modal';
+import { PaymentModeSelector } from '../common/PaymentModeSelector';
+import { PrintModal, PrintPayload } from '../common/PrintModal';
+import { AddMemberPage } from '../admin/AddMemberPage';
+
+type MobileStaffTab = 'customers' | 'collect' | 'add' | 'ledger';
+
+export const MobileStaffView: React.FC = () => {
+  const {
+    session,
+    logout,
+    notify,
+    savingsDeposit,
+    recordMDCollection,
+    collectRDInstallment,
+    collectLoanEMI,
+  } = useApp();
+  const db = useScopedDb();
+  const navigate = useNavigate();
+
+  const [tab, setTab] = useState<MobileStaffTab>('customers');
+  const [search, setSearch] = useState('');
+  const [selectedMemberId, setSelectedMemberId] = useState('');
+  const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
+
+  const [collectTarget, setCollectTarget] = useState<{
+    kind: 'SB' | 'MD' | 'RD' | 'LN';
+    id: string;
+    accountNumber: string;
+    memberName: string;
+    defaultAmount: string;
+    rdInstallmentNumber?: number;
+    rdPenalty?: number;
+  } | null>(null);
+  const [amount, setAmount] = useState('');
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>('Cash');
+  const [remarks, setRemarks] = useState('');
+
+  const filteredMembers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return db.members;
+    return db.members.filter(
+      (m) =>
+        m.fullName.toLowerCase().includes(q) ||
+        m.id.toLowerCase().includes(q) ||
+        m.mobile.includes(q)
+    );
+  }, [db.members, search]);
+
+  const activeMember: Member | null = useMemo(
+    () => (selectedMemberId ? db.members.find((m) => m.id === selectedMemberId) ?? null : null),
+    [db.members, selectedMemberId]
+  );
+
+  const memberAccounts = useMemo(() => {
+    if (!activeMember) return null;
+    return {
+      sb: db.savingsAccounts.filter((a) => a.memberId === activeMember.id),
+      md: db.mdAccounts.filter((a) => a.memberId === activeMember.id),
+      rd: db.rdAccounts.filter((a) => a.memberId === activeMember.id),
+      loans: (db.loans ?? []).filter((l) => l.memberId === activeMember.id && l.remainingBalance > 0),
+    };
+  }, [db, activeMember]);
+
+  const handleLogout = async () => {
+    await logout();
+    notify('Signed out.', 'info');
+    navigate('/login', { replace: true });
+  };
+
+  const openCollect = (target: NonNullable<typeof collectTarget>) => {
+    setCollectTarget(target);
+    setAmount(target.defaultAmount);
+    setPaymentMode('Cash');
+    setRemarks('');
+  };
+
+  const handleCollectSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!collectTarget) return;
+    const amt = Number(amount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      notify('Enter a valid amount greater than zero.', 'error');
+      return;
+    }
+
+    if (collectTarget.kind === 'SB') {
+      const txn = savingsDeposit(collectTarget.id, amt, remarks.trim(), paymentMode);
+      if (txn) {
+        notify(`Collected ${formatINR(amt)} (${paymentMode}).`);
+        setPrintDoc({
+          title: 'Savings Collection Receipt',
+          referenceNo: txn.referenceNo,
+          amountHighlight: { label: 'Collected', value: formatINR(txn.amount, true) },
+          rows: [
+            { label: 'Member', value: `${txn.memberName} (${txn.memberId})` },
+            { label: 'Account', value: txn.accountNumber, mono: true },
+            { label: 'Payment Mode', value: paymentMode },
+          ],
+        });
+      }
+    } else if (collectTarget.kind === 'MD') {
+      const txn = recordMDCollection(collectTarget.id, amt, remarks.trim(), paymentMode);
+      if (txn) {
+        notify(`Collected ${formatINR(amt)} (${paymentMode}).`);
+        setPrintDoc({
+          title: 'MD Collection Receipt',
+          referenceNo: txn.referenceNo,
+          amountHighlight: { label: 'Collected', value: formatINR(txn.amount, true) },
+          rows: [
+            { label: 'Member', value: `${txn.memberName} (${txn.memberId})` },
+            { label: 'Account', value: txn.accountNumber, mono: true },
+            { label: 'Payment Mode', value: paymentMode },
+          ],
+        });
+      }
+    } else if (collectTarget.kind === 'RD' && collectTarget.rdInstallmentNumber) {
+      const txn = collectRDInstallment(
+        collectTarget.id,
+        collectTarget.rdInstallmentNumber,
+        (collectTarget.rdPenalty ?? 0) > 0,
+        paymentMode,
+        amt
+      );
+      if (txn) {
+        notify(`RD instalment #${collectTarget.rdInstallmentNumber} collected (${paymentMode}).`);
+      }
+    } else if (collectTarget.kind === 'LN') {
+      const res = collectLoanEMI({
+        loanId: collectTarget.id,
+        amount: amt,
+        paymentMode,
+        remarks: remarks.trim(),
+      });
+      if (!res.ok) {
+        notify(res.error || 'Could not collect EMI.', 'error');
+        return;
+      }
+    }
+
+    setCollectTarget(null);
+  };
+
+  return (
+    <div className="min-h-screen bg-[#FBF8F1] flex flex-col">
+      {/* Mobile Header */}
+      <header className="sticky top-0 z-20 bg-[#172E47] text-white px-4 py-3 flex items-center justify-between">
+        <div>
+          <p className="text-[10px] uppercase tracking-wider text-[#B99A55]">
+            Agent Mobile Portal
+          </p>
+          <p className="font-serif-heading text-sm font-semibold truncate">
+            {session?.name ?? 'Field Agent'} ({session?.userId ?? 'STAFF'})
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          aria-label="Logout"
+          className="p-2 text-[#E5B8B8] hover:text-white rounded-lg"
+        >
+          <LogOut className="w-4 h-4" />
+        </button>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 overflow-y-auto px-4 pt-4 pb-24 space-y-4">
+        {(tab === 'customers' || tab === 'collect') && (
+          <>
+            {activeMember ? (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedMemberId('')}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#172E47]"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  Back to Assigned Customers
+                </button>
+
+                <div className="bg-white border border-[#E2DAC6] rounded-xl p-4 flex items-center gap-3">
+                  <MemberAvatar
+                    name={activeMember.fullName}
+                    color={activeMember.avatarColor}
+                    size="md"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-serif-heading text-base font-bold text-[#172E47] truncate">
+                      {activeMember.fullName}
+                    </p>
+                    <p className="font-mono text-xs text-[#5C6B7C]">
+                      {activeMember.id} · {activeMember.mobile || 'No phone'}
+                    </p>
+                  </div>
+                </div>
+
+                {memberAccounts && (
+                  <div className="space-y-2.5">
+                    {memberAccounts.sb
+                      .filter((a) => a.status === AccountStatus.Active)
+                      .map((sb) => (
+                        <div
+                          key={sb.id}
+                          className="bg-white border border-[#E2DAC6] rounded-xl p-3.5 flex items-center justify-between gap-2"
+                        >
+                          <div>
+                            <p className="text-xs font-semibold text-[#172E47]">
+                              Savings · <span className="font-mono">{sb.accountNumber}</span>
+                            </p>
+                            <p className="text-[11px] font-mono text-[#5C6B7C]">
+                              Bal: {formatINR(sb.balance, true)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openCollect({
+                                kind: 'SB',
+                                id: sb.id,
+                                accountNumber: sb.accountNumber,
+                                memberName: activeMember.fullName,
+                                defaultAmount: '500',
+                              })
+                            }
+                            className="px-3 py-1.5 text-xs font-medium text-white bg-[#172E47] rounded-lg"
+                          >
+                            Collect
+                          </button>
+                        </div>
+                      ))}
+
+                    {memberAccounts.md
+                      .filter((a) => a.status === AccountStatus.Active)
+                      .map((md) => (
+                        <div
+                          key={md.id}
+                          className="bg-white border border-[#E2DAC6] rounded-xl p-3.5 flex items-center justify-between gap-2"
+                        >
+                          <div>
+                            <p className="text-xs font-semibold text-[#172E47]">
+                              MD · <span className="font-mono">{md.accountNumber}</span>
+                            </p>
+                            <p className="text-[11px] text-[#5C6B7C]">
+                              {formatINR(md.depositAmount)} / {md.frequency}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openCollect({
+                                kind: 'MD',
+                                id: md.id,
+                                accountNumber: md.accountNumber,
+                                memberName: activeMember.fullName,
+                                defaultAmount: String(md.depositAmount),
+                              })
+                            }
+                            className="px-3 py-1.5 text-xs font-medium text-white bg-[#172E47] rounded-lg"
+                          >
+                            Collect
+                          </button>
+                        </div>
+                      ))}
+
+                    {memberAccounts.rd
+                      .filter((a) => a.status === AccountStatus.Active)
+                      .map((rd) => {
+                        const nextInst =
+                          rd.installments.find((i) => i.status === 'Missed') ??
+                          rd.installments.find((i) => i.status === 'Pending');
+                        return (
+                          <div
+                            key={rd.id}
+                            className="bg-white border border-[#E2DAC6] rounded-xl p-3.5 flex items-center justify-between gap-2"
+                          >
+                            <div>
+                              <p className="text-xs font-semibold text-[#172E47]">
+                                RD · <span className="font-mono">{rd.accountNumber}</span>
+                              </p>
+                              <p className="text-[11px] text-[#5C6B7C]">
+                                {nextInst
+                                  ? `Next #${nextInst.number} (${formatDate(nextInst.dueDate)})`
+                                  : 'All instalments paid'}
+                              </p>
+                            </div>
+                            {nextInst && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openCollect({
+                                    kind: 'RD',
+                                    id: rd.id,
+                                    accountNumber: rd.accountNumber,
+                                    memberName: activeMember.fullName,
+                                    defaultAmount: String(nextInst.amount),
+                                    rdInstallmentNumber: nextInst.number,
+                                    rdPenalty: nextInst.penalty,
+                                  })
+                                }
+                                className="px-3 py-1.5 text-xs font-medium text-white bg-[#172E47] rounded-lg"
+                              >
+                                Collect
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                    {memberAccounts.loans.map((ln) => (
+                      <div
+                        key={ln.id}
+                        className="bg-white border border-[#E2DAC6] rounded-xl p-3.5 flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <p className="text-xs font-semibold text-[#172E47]">
+                            Personal Loan · <span className="font-mono">{ln.loanNumber}</span>
+                          </p>
+                          <p className="text-[11px] text-[#5C6B7C]">
+                            Rem: {formatINR(ln.remainingBalance, true)} · EMI {formatINR(ln.emiAmount)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openCollect({
+                              kind: 'LN',
+                              id: ln.id,
+                              accountNumber: ln.loanNumber,
+                              memberName: activeMember.fullName,
+                              defaultAmount: String(Math.min(ln.emiAmount, ln.remainingBalance)),
+                            })
+                          }
+                          className="px-3 py-1.5 text-xs font-medium text-white bg-[#166534] rounded-lg"
+                        >
+                          Collect EMI
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[#5C6B7C] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search assigned customers…"
+                    className="w-full pl-9 pr-3 py-2.5 text-xs bg-white border border-[#D8D1C0] rounded-xl text-[#172E47]"
+                  />
+                </div>
+
+                {filteredMembers.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[#5C6B7C]">
+                    No assigned customers found.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {filteredMembers.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setSelectedMemberId(m.id)}
+                        className="w-full bg-white border border-[#E2DAC6] rounded-xl p-3.5 flex items-center justify-between gap-3 text-left"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <MemberAvatar name={m.fullName} color={m.avatarColor} size="sm" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#172E47] truncate">
+                              {m.fullName}
+                            </p>
+                            <p className="text-[11px] font-mono text-[#5C6B7C]">
+                              {m.id} · {m.mobile || 'No phone'}
+                            </p>
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-[#8C6D2E] shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {tab === 'add' && (
+          <AddMemberPage
+            onComplete={() => setTab('customers')}
+            onOpenSavings={() => setTab('customers')}
+          />
+        )}
+
+        {tab === 'ledger' && (
+          <div className="space-y-2.5">
+            <h2 className="font-serif-heading text-base font-bold text-[#172E47]">
+              Assigned Customer Transactions
+            </h2>
+            {db.transactions.length === 0 ? (
+              <p className="py-8 text-center text-xs text-[#5C6B7C]">No transactions yet.</p>
+            ) : (
+              db.transactions.slice(0, 30).map((t) => (
+                <div
+                  key={t.id}
+                  className="bg-white border border-[#E2DAC6] rounded-xl p-3 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#172E47] truncate flex items-center gap-1">
+                      {t.direction === 'credit' ? (
+                        <ArrowDownLeft className="w-3.5 h-3.5 text-[#166534] shrink-0" />
+                      ) : (
+                        <ArrowUpRight className="w-3.5 h-3.5 text-[#991B1B] shrink-0" />
+                      )}
+                      {t.memberName}
+                    </p>
+                    <p className="text-[11px] font-mono text-[#5C6B7C] truncate">
+                      {t.type} · {t.accountNumber} · {t.paymentMode ?? 'Cash'}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p
+                      className={`font-mono font-bold tabular-nums ${
+                        t.direction === 'credit' ? 'text-[#166534]' : 'text-[#991B1B]'
+                      }`}
+                    >
+                      {t.direction === 'credit' ? '+' : '−'}
+                      {formatINR(t.amount, true)}
+                    </p>
+                    <StatusText status={t.status} />
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* Bottom Pill Nav */}
+      <nav className="fixed bottom-3 left-3 right-3 z-30 bg-white/95 backdrop-blur border border-[#E2DAC6] rounded-full px-2 py-1.5 shadow-lg grid grid-cols-4 gap-1">
+        {(
+          [
+            ['customers', 'Customers', Users],
+            ['collect', 'Collect', IndianRupee],
+            ['add', 'Add Member', UserPlus],
+            ['ledger', 'Ledger', FileText],
+          ] as [MobileStaffTab, string, React.ComponentType<{ className?: string }>][]
+        ).map(([id, label, Icon]) => {
+          const active = tab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setTab(id);
+                if (id !== 'customers' && id !== 'collect') setSelectedMemberId('');
+              }}
+              className={`py-2 rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors ${
+                active ? 'bg-[#C49A45] text-white' : 'text-[#172E47]'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Collect Modal */}
+      <Modal
+        open={!!collectTarget}
+        onClose={() => setCollectTarget(null)}
+        title={`Collect ${collectTarget?.kind ?? ''} · ${collectTarget?.accountNumber ?? ''}`}
+        subtitle={collectTarget?.memberName ?? ''}
+        size="sm"
+      >
+        <form onSubmit={handleCollectSubmit} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Amount (INR) *</label>
+            <input
+              type="number"
+              required
+              min={1}
+              step="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47]"
+            />
+          </div>
+          <PaymentModeSelector value={paymentMode} onChange={setPaymentMode} />
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
+            <input
+              type="text"
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              placeholder="Optional note"
+              className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCollectTarget(null)}
+              className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 bg-[#172E47] text-white font-medium rounded"
+            >
+              Save Collection
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
+    </div>
+  );
+};
