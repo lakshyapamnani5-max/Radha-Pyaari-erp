@@ -283,6 +283,7 @@ interface AppContextValue {
     date?: string;
     remarks?: string;
   }) => { ok: boolean; error?: string; txn?: TransactionRecord };
+  deletePersonalLoan: (loanId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
 
   // Transactions
   reverseTransaction: (transactionId: string, reason: string) => { ok: boolean; error?: string; reversal?: TransactionRecord };
@@ -2939,6 +2940,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitDb, notify, session, computeStaffCommission]
   );
 
+  const deletePersonalLoan = useCallback(
+    async (loanId: string, adminPassword: string) => {
+      const check = await verifyAdminPassword(adminPassword);
+      if (!check.ok) return check;
+      try {
+        await commitDbAsync((prev) => ({
+          ...prev,
+          loans: (prev.loans ?? []).filter((l) => l.id !== loanId),
+        }));
+        notify('Personal loan deleted.', 'info');
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Could not delete loan from Firebase Realtime DB.',
+        };
+      }
+    },
+    [verifyAdminPassword, commitDbAsync, notify]
+  );
+
   // TRANSACTIONS — IMMUTABLE LEDGER WITH REVERSALS ONLY
   const reverseTransaction = useCallback(
     (transactionId: string, reason: string) => {
@@ -3145,6 +3170,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteAccountingVoucher,
         issuePersonalLoan,
         collectLoanEMI,
+        deletePersonalLoan,
         reverseTransaction,
         updateSettings,
         clearAllTransactions,

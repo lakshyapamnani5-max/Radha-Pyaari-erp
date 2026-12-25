@@ -1,17 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, BookOpen, Printer, IndianRupee } from 'lucide-react';
+import { Plus, Search, BookOpen, Printer, IndianRupee, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { PaymentMode, PersonalLoan } from '../../types';
+import { PaymentMode, PersonalLoan, UserRole } from '../../types';
 import { formatDate, formatINR, todayISO } from '../../services/format';
 import { StatusText } from '../common/StatusText';
-import { Modal } from '../common/Modal';
+import { Modal, PasswordConfirmDialog } from '../common/Modal';
 import { EmptyState } from '../common/EmptyState';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
 
 export const LoansPage: React.FC = () => {
-  const { issuePersonalLoan, collectLoanEMI, notify } = useApp();
+  const { session, issuePersonalLoan, collectLoanEMI, deletePersonalLoan, notify } = useApp();
   const db = useScopedDb();
   const loans = db.loans ?? [];
 
@@ -39,6 +39,7 @@ export const LoansPage: React.FC = () => {
   const [emiDate, setEmiDate] = useState(todayISO());
   const [emiMode, setEmiMode] = useState<PaymentMode>('Cash');
   const [emiRemarks, setEmiRemarks] = useState('');
+  const [confirmDeleteLoan, setConfirmDeleteLoan] = useState<PersonalLoan | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
 
   const activeLoan = useMemo(
@@ -233,14 +234,26 @@ export const LoansPage: React.FC = () => {
                         <StatusText status={loan.status} />
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openLedgerModal(loan)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white bg-[#172E47] hover:bg-[#1E3A5A] rounded"
-                        >
-                          <BookOpen className="w-3 h-3" />
-                          Ledger & Collect EMI
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openLedgerModal(loan)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white bg-[#172E47] hover:bg-[#1E3A5A] rounded"
+                          >
+                            <BookOpen className="w-3 h-3" />
+                            Ledger & Collect EMI
+                          </button>
+                          {session?.role === UserRole.Admin && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteLoan(loan)}
+                              title="Delete loan"
+                              className="p-1.5 text-[#991B1B] hover:bg-[#FEF2F2] rounded"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -580,6 +593,18 @@ export const LoansPage: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <PasswordConfirmDialog
+        open={!!confirmDeleteLoan}
+        onClose={() => setConfirmDeleteLoan(null)}
+        onConfirm={async (password) => {
+          if (!confirmDeleteLoan) return { ok: false, error: 'No loan selected.' };
+          return deletePersonalLoan(confirmDeleteLoan.id, password);
+        }}
+        title="Delete Personal Loan?"
+        description={`This will permanently delete Personal Loan ${confirmDeleteLoan?.loanNumber ?? ''}. Enter your Admin password to confirm.`}
+        confirmLabel="Delete Loan"
+      />
 
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
     </div>

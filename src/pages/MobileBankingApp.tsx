@@ -60,6 +60,7 @@ export const MobileBankingApp: React.FC = () => {
       md: db.mdAccounts.filter((a) => a.memberId === id),
       fd: db.fdAccounts.filter((a) => a.memberId === id),
       rd: db.rdAccounts.filter((a) => a.memberId === id),
+      loans: (db.loans ?? []).filter((l) => l.memberId === id),
       transactions: db.transactions.filter((t) => t.memberId === id),
     };
   }, [db, session?.userId]);
@@ -190,7 +191,9 @@ export const MobileBankingApp: React.FC = () => {
             />
           )}
 
-          {view === 'loans' && <MobileLoans onBack={() => setView('home')} />}
+          {view === 'loans' && (
+            <MobileLoans loans={memberData.loans} onBack={() => setView('home')} />
+          )}
 
           {view === 'profile' && (
             <MobileProfile member={member} onBack={() => setView('home')} />
