@@ -11,12 +11,14 @@ import {
   Coins,
   HandCoins,
   Landmark,
+  Wallet,
 } from 'lucide-react';
 import {
   AccountStatus,
   FDAccount,
   MDAccount,
   Member,
+  PersonalLoan,
   RDAccount,
   SavingsAccount,
 } from '../../types';
@@ -31,6 +33,7 @@ interface MobileHomeProps {
   md: MDAccount[];
   fd: FDAccount[];
   rd: RDAccount[];
+  loans?: PersonalLoan[];
   onOpenMenu: () => void;
   onOpenNotifications: () => void;
   onNavigate: (view: MobileView) => void;
@@ -42,6 +45,7 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
   md,
   fd,
   rd,
+  loans = [],
   onOpenMenu,
   onOpenNotifications,
   onNavigate,
@@ -49,26 +53,86 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
   const { notify } = useApp();
 
   const primarySavings = savings[0];
+  const primaryFD = fd.find((f) => f.status === AccountStatus.Active) ?? fd[0];
+  const primaryRD = rd.find((r) => r.status === AccountStatus.Active) ?? rd[0];
+  const primaryMD = md.find((m) => m.status !== AccountStatus.Closed) ?? md[0];
+
   const savingsTotal = savings
     .filter((a) => a.status !== AccountStatus.Closed)
     .reduce((s, a) => s + a.balance, 0);
   const fdTotal = fd
     .filter((f) => f.status === AccountStatus.Active)
     .reduce((s, f) => s + f.principalAmount, 0);
-  const rdMonthly = rd
+  const rdTotal = rd
     .filter((r) => r.status === AccountStatus.Active)
-    .reduce((s, r) => s + r.monthlyAmount, 0);
+    .reduce((s, r) => s + r.totalDeposited, 0);
   const mdTotal = md
     .filter((m) => m.status !== AccountStatus.Closed)
     .reduce((s, m) => s + m.totalCollected, 0);
+  const loanOutstanding = loans
+    .filter((l) => l.status === 'Active')
+    .reduce((s, l) => s + l.remainingBalance, 0);
+
+  const serviceCards: {
+    id: 'savings' | 'fd' | 'rd' | 'md';
+    title: string;
+    holdingLabel: string;
+    total: number;
+    accountNumber?: string;
+    nav: MobileView;
+    icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  }[] = [
+    {
+      id: 'savings',
+      title: 'Savings Account',
+      holdingLabel: 'Savings Account',
+      total: savingsTotal,
+      accountNumber: primarySavings?.accountNumber,
+      nav: 'accounts',
+      icon: Wallet,
+    },
+    {
+      id: 'fd',
+      title: 'Fixed Deposit (FD)',
+      holdingLabel: 'Total FD',
+      total: fdTotal,
+      accountNumber: primaryFD?.accountNumber,
+      nav: 'fd',
+      icon: Landmark,
+    },
+    {
+      id: 'rd',
+      title: 'Recurring Deposit (RD)',
+      holdingLabel: 'Total RD',
+      total: rdTotal,
+      accountNumber: primaryRD?.accountNumber,
+      nav: 'rd',
+      icon: CalendarClock,
+    },
+    {
+      id: 'md',
+      title: 'Mini Deposits (MD)',
+      holdingLabel: 'Mini Deposits (MD)',
+      total: mdTotal,
+      accountNumber: primaryMD?.accountNumber,
+      nav: 'md',
+      icon: Coins,
+    },
+  ];
+
+  const heroService = serviceCards.reduce(
+    (best, cur) => (cur.total > best.total ? cur : best),
+    serviceCards[0]
+  );
+  const otherServices = serviceCards.filter((s) => s.id !== heroService.id);
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good Morning,' : hour < 17 ? 'Good Afternoon,' : 'Good Evening,';
 
   const copyAccountNo = () => {
-    if (!primarySavings) return;
-    navigator.clipboard?.writeText(primarySavings.accountNumber).catch(() => {});
-    notify(`Copied ${primarySavings.accountNumber}`);
+    if (!heroService.accountNumber) return;
+    navigator.clipboard?.writeText(heroService.accountNumber).catch(() => {});
+    notify(`Copied ${heroService.accountNumber}`);
   };
 
   return (
@@ -110,18 +174,18 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
         </div>
       </div>
 
-      {/* Signature Navy Savings Hero Card */}
+      {/* Signature Navy Hero Card (Highest-Balance Service) */}
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#204569] via-[#133252] to-[#0D233A] p-5 text-white shadow-[0_10px_24px_rgba(17,44,72,0.22)]">
         <CardLotusWatermark className="absolute -right-2 -bottom-2 w-32 h-24 pointer-events-none" />
 
         <div className="relative z-10 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-[14px] font-medium text-white/95">Savings Account</p>
+            <p className="text-[14px] font-medium text-white/95">{heroService.title}</p>
             <div className="flex items-center gap-2 mt-1">
               <p className="text-[12px] text-[#D3DCE6] font-mono truncate">
-                A/c No. {primarySavings?.accountNumber ?? 'Not Linked'}
+                A/c No. {heroService.accountNumber ?? 'Not Linked'}
               </p>
-              {primarySavings && (
+              {heroService.accountNumber && (
                 <button
                   type="button"
                   onClick={copyAccountNo}
@@ -133,11 +197,11 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
               )}
             </div>
             <p className="text-[29px] font-bold tracking-tight tabular-nums leading-tight mt-3">
-              {formatINR(savingsTotal, true)}
+              {formatINR(heroService.total, true)}
             </p>
             <button
               type="button"
-              onClick={() => onNavigate('accounts')}
+              onClick={() => onNavigate(heroService.nav)}
               className="mt-3 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#E2C278] hover:text-white transition-colors"
             >
               <span>View Details</span>
@@ -209,47 +273,25 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
         </button>
 
         <div className="divide-y divide-[#F0E9DA]">
-          <button
-            type="button"
-            onClick={() => onNavigate('fd')}
-            className="w-full px-4 py-3 flex items-center justify-between gap-2 hover:bg-[#FBF8F1] transition-colors"
-          >
-            <span className="flex items-center gap-2.5 text-[13.5px] font-medium text-[#112C48]">
-              <Landmark className="w-[18px] h-[18px] text-[#B58E3C]" strokeWidth={1.8} />
-              Total FD
-            </span>
-            <span className="font-mono text-[14px] font-bold text-[#112C48] tabular-nums">
-              {formatINR(fdTotal)}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('rd')}
-            className="w-full px-4 py-3 flex items-center justify-between gap-2 hover:bg-[#FBF8F1] transition-colors"
-          >
-            <span className="flex items-center gap-2.5 text-[13.5px] font-medium text-[#112C48]">
-              <CalendarClock className="w-[18px] h-[18px] text-[#B58E3C]" strokeWidth={1.8} />
-              Total RD
-            </span>
-            <span className="font-mono text-[14px] font-bold text-[#112C48] tabular-nums">
-              {formatINR(rdMonthly)} <span className="text-[11px] font-sans font-medium text-[#5C6B7C]">/ month</span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('md')}
-            className="w-full px-4 py-3 flex items-center justify-between gap-2 hover:bg-[#FBF8F1] transition-colors"
-          >
-            <span className="flex items-center gap-2.5 text-[13.5px] font-medium text-[#112C48]">
-              <Coins className="w-[18px] h-[18px] text-[#B58E3C]" strokeWidth={1.8} />
-              Mini Deposits (MD)
-            </span>
-            <span className="font-mono text-[14px] font-bold text-[#112C48] tabular-nums">
-              {formatINR(mdTotal)}
-            </span>
-          </button>
+          {otherServices.map((srv) => {
+            const Icon = srv.icon;
+            return (
+              <button
+                key={srv.id}
+                type="button"
+                onClick={() => onNavigate(srv.nav)}
+                className="w-full px-4 py-3 flex items-center justify-between gap-2 hover:bg-[#FBF8F1] transition-colors"
+              >
+                <span className="flex items-center gap-2.5 text-[13.5px] font-medium text-[#112C48]">
+                  <Icon className="w-[18px] h-[18px] text-[#B58E3C]" strokeWidth={1.8} />
+                  {srv.holdingLabel}
+                </span>
+                <span className="font-mono text-[14px] font-bold text-[#112C48] tabular-nums">
+                  {formatINR(srv.total)}
+                </span>
+              </button>
+            );
+          })}
 
           <button
             type="button"
@@ -260,7 +302,9 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
               <HandCoins className="w-[18px] h-[18px] text-[#B58E3C]" strokeWidth={1.8} />
               Loan Outstanding
             </span>
-            <span className="text-[12.5px] font-semibold text-[#A88235]">Coming Soon</span>
+            <span className="font-mono text-[14px] font-bold text-[#991B1B] tabular-nums">
+              {formatINR(loanOutstanding)}
+            </span>
           </button>
         </div>
       </div>

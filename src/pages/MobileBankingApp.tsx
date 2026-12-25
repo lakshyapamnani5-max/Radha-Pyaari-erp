@@ -177,6 +177,7 @@ export const MobileBankingApp: React.FC = () => {
               md={memberData.md}
               fd={memberData.fd}
               rd={memberData.rd}
+              loans={memberData.loans}
               onOpenMenu={() => setMenuOpen(true)}
               onOpenNotifications={() => setNotifOpen(true)}
               onNavigate={setView}
