@@ -478,7 +478,7 @@ export const LoginPage: React.FC = () => {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@radhapyaari.com"
+                  placeholder="Enter administrator email"
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D8D1C0] rounded text-[#172E47] focus:outline-none focus:border-[#172E47]"
                 />
               </div>
