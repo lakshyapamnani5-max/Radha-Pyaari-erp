@@ -18,6 +18,7 @@ import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { AccountStatus, Member, PaymentMode, TransactionStatus } from '../../types';
 import { formatDate, formatINR, todayISO } from '../../services/format';
+import { computeStaffMetrics } from '../../services/staffStats';
 import { MemberAvatar, StatusText } from '../common/StatusText';
 import { ConfirmDialog, Modal } from '../common/Modal';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
@@ -28,6 +29,7 @@ type MobileStaffTab = 'customers' | 'collect' | 'collection' | 'add' | 'ledger';
 
 export const MobileStaffView: React.FC = () => {
   const {
+    db: fullDb,
     session,
     logout,
     returnToAdmin,
@@ -39,6 +41,16 @@ export const MobileStaffView: React.FC = () => {
   } = useApp();
   const db = useScopedDb();
   const navigate = useNavigate();
+
+  const staffRecord = useMemo(
+    () => (fullDb.staff ?? []).find((s) => s.id === session?.userId),
+    [fullDb.staff, session?.userId]
+  );
+
+  const staffMetrics = useMemo(
+    () => (staffRecord ? computeStaffMetrics(fullDb, staffRecord) : null),
+    [fullDb, staffRecord]
+  );
 
   const [tab, setTab] = useState<MobileStaffTab>('customers');
   const [homeFilter, setHomeFilter] = useState<'all' | 'unpaid' | 'ledger'>('all');
@@ -77,14 +89,23 @@ export const MobileStaffView: React.FC = () => {
     const upi = todayCredits
       .filter((t) => t.paymentMode === 'GPay / UPI')
       .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const rate = staffRecord?.commissionRate ?? 0;
+    const commission = todayCredits.reduce((s, t) => {
+      const c =
+        t.commissionEarned !== undefined
+          ? t.commissionEarned
+          : Math.round(((t.amount * rate) / 100) * 100) / 100;
+      return s + c;
+    }, 0);
     return {
       total: cash + upi,
       cash,
       upi,
+      commission: Math.round(commission * 100) / 100,
       count: todayCredits.length,
       txns: todayCredits,
     };
-  }, [db.transactions, session]);
+  }, [db.transactions, session, staffRecord]);
 
   const filteredMembers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -122,13 +143,22 @@ export const MobileStaffView: React.FC = () => {
     const upi = dayCredits
       .filter((t) => t.paymentMode === 'GPay / UPI')
       .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const rate = staffRecord?.commissionRate ?? 0;
+    const commission = dayCredits.reduce((s, t) => {
+      const c =
+        t.commissionEarned !== undefined
+          ? t.commissionEarned
+          : Math.round(((t.amount * rate) / 100) * 100) / 100;
+      return s + c;
+    }, 0);
     return {
       total: cash + upi,
       cash,
       upi,
+      commission: Math.round(commission * 100) / 100,
       txns: dayCredits,
     };
-  }, [db.transactions, collectionDate, session]);
+  }, [db.transactions, collectionDate, session, staffRecord]);
 
   const activeMember: Member | null = useMemo(
     () => (selectedMemberId ? db.members.find((m) => m.id === selectedMemberId) ?? null : null),
@@ -463,6 +493,23 @@ export const MobileStaffView: React.FC = () => {
                       </div>
                     </button>
 
+                    <div className="bg-white border border-[#E2DAC6] rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs">
+                      <div>
+                        <p className="text-[10.5px] text-[#5C6B7C]">
+                          Commission ({staffRecord?.commissionRate ?? 0}%)
+                        </p>
+                        <p className="font-mono font-bold text-[#166534] tabular-nums">
+                          Today: {formatINR(todayStats.commission, true)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10.5px] text-[#5C6B7C]">Total Earned</p>
+                        <p className="font-mono font-bold text-[#8C6D2E] tabular-nums">
+                          {formatINR(staffMetrics?.totalCommission ?? todayStats.commission, true)}
+                        </p>
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-3 gap-1.5 bg-white border border-[#E2DAC6] p-1 rounded-xl text-[11px] font-medium">
                       <button
                         type="button"
@@ -617,6 +664,9 @@ export const MobileStaffView: React.FC = () => {
               <div className="mt-2 pt-2 border-t border-white/15 flex items-center justify-between text-[11px] text-[#D3DCE6] font-mono">
                 <span>Cash: {formatINR(daywiseCollection.cash, true)}</span>
                 <span>GPay/UPI: {formatINR(daywiseCollection.upi, true)}</span>
+                <span className="text-[#E0C178]">
+                  Comm: {formatINR(daywiseCollection.commission, true)}
+                </span>
               </div>
             </div>
 
