@@ -86,6 +86,18 @@ export const MobileStaffView: React.FC = () => {
     };
   }, [db.transactions, session]);
 
+  const filteredMembers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const members = db.members ?? [];
+    if (!q) return members;
+    return members.filter(
+      (m) =>
+        (m.fullName ?? '').toLowerCase().includes(q) ||
+        (m.id ?? '').toLowerCase().includes(q) ||
+        (m.mobile ?? '').includes(q)
+    );
+  }, [db.members, search]);
+
   const paidTodayIds = useMemo(
     () => new Set(todayStats.txns.map((t) => t.memberId)),
     [todayStats.txns]
@@ -117,18 +129,6 @@ export const MobileStaffView: React.FC = () => {
       txns: dayCredits,
     };
   }, [db.transactions, collectionDate, session]);
-
-  const filteredMembers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const members = db.members ?? [];
-    if (!q) return members;
-    return members.filter(
-      (m) =>
-        (m.fullName ?? '').toLowerCase().includes(q) ||
-        (m.id ?? '').toLowerCase().includes(q) ||
-        (m.mobile ?? '').includes(q)
-    );
-  }, [db.members, search]);
 
   const activeMember: Member | null = useMemo(
     () => (selectedMemberId ? db.members.find((m) => m.id === selectedMemberId) ?? null : null),
