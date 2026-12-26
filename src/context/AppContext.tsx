@@ -383,49 +383,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // One-time initial seed/sync only if local cache is empty; updates happen on actions only
+  // Load once from Firebase RTDB every time the app opens and cache to localStorage; updates happen on actions only
   useEffect(() => {
-    if (!firebaseUser) return;
+    if (!firebaseUser || rtdbSeedAttemptedRef.current) return;
+    rtdbSeedAttemptedRef.current = true;
 
     const isAdminUser =
       (firebaseUser.email ?? '').toLowerCase() === dbRef.current.admin.email.toLowerCase();
 
-    const hasLocalData =
-      dbRef.current.members.length > 0 ||
-      dbRef.current.staff.length > 0 ||
-      dbRef.current.transactions.length > 0;
-
-    if (!hasLocalData && !rtdbSeedAttemptedRef.current) {
-      rtdbSeedAttemptedRef.current = true;
-      fetchDatabaseFromRTDB()
-        .then((remoteDb) => {
-          if (remoteDb) {
-            dbRef.current = remoteDb;
-            setDb(remoteDb);
-            saveDatabase(remoteDb);
-            if (isAdminUser) {
-              const indexKey = JSON.stringify(buildStaffAuthIndex(remoteDb.staff));
-              if (indexKey !== lastSyncedStaffAuthRef.current) {
-                lastSyncedStaffAuthRef.current = indexKey;
-                syncStaffAuthIndexToRTDB(remoteDb.staff).catch(() => {});
-              }
+    fetchDatabaseFromRTDB()
+      .then((remoteDb) => {
+        if (remoteDb) {
+          dbRef.current = remoteDb;
+          setDb(remoteDb);
+          saveDatabase(remoteDb);
+          if (isAdminUser) {
+            const indexKey = JSON.stringify(buildStaffAuthIndex(remoteDb.staff));
+            if (indexKey !== lastSyncedStaffAuthRef.current) {
+              lastSyncedStaffAuthRef.current = indexKey;
+              syncStaffAuthIndexToRTDB(remoteDb.staff).catch(() => {});
             }
-          } else if (isAdminUser) {
-            pushDatabaseToRTDB(dbRef.current).catch((err) => {
-              notify(
-                `Firebase Realtime DB write failed: ${
-                  err instanceof Error ? err.message : 'check database rules'
-                }`,
-                'error'
-              );
-            });
-            syncStaffAuthIndexToRTDB(dbRef.current.staff).catch(() => {});
           }
-        })
-        .catch(() => {
-          // Local cache remains active
-        });
-    }
+        } else if (isAdminUser) {
+          pushDatabaseToRTDB(dbRef.current).catch((err) => {
+            notify(
+              `Firebase Realtime DB write failed: ${
+                err instanceof Error ? err.message : 'check database rules'
+              }`,
+              'error'
+            );
+          });
+          syncStaffAuthIndexToRTDB(dbRef.current.staff).catch(() => {});
+        }
+      })
+      .catch(() => {
+        // Local cache remains active
+      });
   }, [firebaseUser, notify]);
 
   const commitDbAsync = useCallback(
