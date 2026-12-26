@@ -383,7 +383,7 @@ export const RecurringDepositsPage: React.FC = () => {
                             type="button"
                             onClick={() => {
                               setCollectInstTarget(inst);
-                              setCollectCustomAmount(String(inst.amount));
+                              setCollectCustomAmount('');
                               setCollectApplyPenalty(inst.status === 'Missed');
                             }}
                             className="px-2.5 py-1 text-[11px] font-medium text-white bg-[#172E47] rounded hover:bg-[#1E3A5A]"

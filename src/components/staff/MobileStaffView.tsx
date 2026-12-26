@@ -380,7 +380,7 @@ export const MobileStaffView: React.FC = () => {
                                 id: md.id,
                                 accountNumber: md.accountNumber,
                                 memberName: activeMember.fullName,
-                                defaultAmount: String(md.depositAmount),
+                                defaultAmount: '',
                               })
                             }
                             className="px-3 py-1.5 text-xs font-medium text-white bg-[#172E47] rounded-lg"
@@ -420,7 +420,7 @@ export const MobileStaffView: React.FC = () => {
                                     id: rd.id,
                                     accountNumber: rd.accountNumber,
                                     memberName: activeMember.fullName,
-                                    defaultAmount: String(nextInst.amount),
+                                    defaultAmount: '',
                                     rdInstallmentNumber: nextInst.number,
                                     rdPenalty: nextInst.penalty,
                                   })

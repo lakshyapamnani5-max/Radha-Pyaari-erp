@@ -426,7 +426,7 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
                             disabled={md.status !== AccountStatus.Active}
                             onClick={() => {
                               setCollectModal(md);
-                              setCollectAmount(String(md.depositAmount));
+                              setCollectAmount('');
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white bg-[#172E47] rounded hover:bg-[#1E3A5A] disabled:opacity-40"
                           >
