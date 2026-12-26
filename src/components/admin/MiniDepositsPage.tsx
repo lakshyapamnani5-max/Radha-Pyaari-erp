@@ -44,6 +44,7 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
 
   const [collectModal, setCollectModal] = useState<MDAccount | null>(null);
   const [collectAmount, setCollectAmount] = useState('');
+  const [collectDate, setCollectDate] = useState(todayISO());
   const [collectRemarks, setCollectRemarks] = useState('');
   const [collectPaymentMode, setCollectPaymentMode] = useState<PaymentMode>('Cash');
   const [historyMD, setHistoryMD] = useState<MDAccount | null>(null);
@@ -102,7 +103,8 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
       collectModal.id,
       amt,
       collectRemarks.trim(),
-      collectPaymentMode
+      collectPaymentMode,
+      collectDate
     );
     if (txn) {
       notify(`Recorded MD collection of ${formatINR(amt)}.`);
@@ -427,6 +429,7 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
                             onClick={() => {
                               setCollectModal(md);
                               setCollectAmount('');
+                              setCollectDate(todayISO());
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white bg-[#172E47] rounded hover:bg-[#1E3A5A] disabled:opacity-40"
                           >
@@ -508,6 +511,16 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
               value={collectAmount}
               onChange={(e) => setCollectAmount(e.target.value)}
               className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47]"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Collection Date *</label>
+            <input
+              type="date"
+              required
+              value={collectDate}
+              onChange={(e) => setCollectDate(e.target.value)}
+              className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
             />
           </div>
           <PaymentModeSelector value={collectPaymentMode} onChange={setCollectPaymentMode} />

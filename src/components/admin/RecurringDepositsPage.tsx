@@ -32,6 +32,7 @@ export const RecurringDepositsPage: React.FC = () => {
   const [collectPaymentMode, setCollectPaymentMode] = useState<PaymentMode>('Cash');
   const [collectInstTarget, setCollectInstTarget] = useState<RDInstallment | null>(null);
   const [collectCustomAmount, setCollectCustomAmount] = useState('');
+  const [collectDate, setCollectDate] = useState(todayISO());
   const [collectApplyPenalty, setCollectApplyPenalty] = useState(false);
   const [deleteInstTarget, setDeleteInstTarget] = useState<RDInstallment | null>(null);
 
@@ -384,6 +385,7 @@ export const RecurringDepositsPage: React.FC = () => {
                             onClick={() => {
                               setCollectInstTarget(inst);
                               setCollectCustomAmount('');
+                              setCollectDate(todayISO());
                               setCollectApplyPenalty(inst.status === 'Missed');
                             }}
                             className="px-2.5 py-1 text-[11px] font-medium text-white bg-[#172E47] rounded hover:bg-[#1E3A5A]"
@@ -448,7 +450,8 @@ export const RecurringDepositsPage: React.FC = () => {
                 collectInstTarget.number,
                 collectApplyPenalty,
                 collectPaymentMode,
-                customAmt
+                customAmt,
+                collectDate
               );
               if (txn) {
                 notify(
@@ -471,6 +474,17 @@ export const RecurringDepositsPage: React.FC = () => {
                 value={collectCustomAmount}
                 onChange={(e) => setCollectCustomAmount(e.target.value)}
                 className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Collection Date *</label>
+              <input
+                type="date"
+                required
+                value={collectDate}
+                onChange={(e) => setCollectDate(e.target.value)}
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
               />
             </div>
 

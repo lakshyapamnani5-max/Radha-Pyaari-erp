@@ -164,9 +164,15 @@ interface AppContextValue {
     accountId: string,
     amount: number,
     remarks?: string,
-    paymentMode?: PaymentMode
+    paymentMode?: PaymentMode,
+    date?: string
   ) => TransactionRecord | null;
-  savingsWithdraw: (accountId: string, amount: number, remarks?: string) => { ok: boolean; error?: string; txn?: TransactionRecord };
+  savingsWithdraw: (
+    accountId: string,
+    amount: number,
+    remarks?: string,
+    date?: string
+  ) => { ok: boolean; error?: string; txn?: TransactionRecord };
   updateSavingsStatus: (accountId: string, status: AccountStatus, remarks?: string) => void;
   updateSavingsLien: (accountId: string, lienAmount: number, remarks?: string) => { ok: boolean; error?: string };
   recordSavingsLienPayment: (input: {
@@ -175,6 +181,7 @@ interface AppContextValue {
     interestPaid: number;
     remarks?: string;
     paymentMode?: PaymentMode;
+    date?: string;
   }) => { ok: boolean; error?: string; txn?: TransactionRecord };
   saveSavingsMonthlyClosings: (accountId: string) => void;
   approveSavingsInterestCredit: (input: {
@@ -199,7 +206,8 @@ interface AppContextValue {
     mdId: string,
     amount: number,
     remarks?: string,
-    paymentMode?: PaymentMode
+    paymentMode?: PaymentMode,
+    date?: string
   ) => TransactionRecord | null;
   updateMDStatus: (mdId: string, status: AccountStatus) => void;
   deleteMDAccount: (mdId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
@@ -234,7 +242,8 @@ interface AppContextValue {
     installmentNumber: number,
     applyPenalty: boolean,
     paymentMode?: PaymentMode,
-    customAmount?: number
+    customAmount?: number,
+    date?: string
   ) => TransactionRecord | null;
   markRDInstallmentMissed: (rdId: string, installmentNumber: number) => void;
   deleteRDInstallment: (rdId: string, installmentNumber: number) => void;
@@ -1417,13 +1426,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       accountId: string,
       amount: number,
       remarks?: string,
-      paymentMode: PaymentMode = 'Cash'
+      paymentMode: PaymentMode = 'Cash',
+      date?: string
     ): TransactionRecord | null => {
       const acc = db.savingsAccounts.find((a) => a.id === accountId);
       if (!acc || amount <= 0) return null;
       const member = db.members.find((m) => m.id === acc.memberId);
       const newBalance = acc.balance + amount;
       const { ref, nextCounter } = nextTxnRef(db);
+      const dateTime =
+        date && date !== todayISO() ? `${date}T12:00:00.000Z` : new Date().toISOString();
       const txn: TransactionRecord = {
         id: `txn-${Date.now()}`,
         referenceNo: ref,
@@ -1436,7 +1448,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         amount,
         paymentMode,
         balanceAfter: newBalance,
-        dateTime: new Date().toISOString(),
+        dateTime,
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
         processedById: session?.userId ?? 'ADMIN',
@@ -1474,7 +1486,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const savingsWithdraw = useCallback(
-    (accountId: string, amount: number, remarks?: string) => {
+    (accountId: string, amount: number, remarks?: string, date?: string) => {
       const acc = db.savingsAccounts.find((a) => a.id === accountId);
       if (!acc) return { ok: false, error: 'Account not found.' };
       if (acc.status !== AccountStatus.Active) {
@@ -1495,6 +1507,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const member = db.members.find((m) => m.id === acc.memberId);
       const newBalance = acc.balance - amount;
       const { ref, nextCounter } = nextTxnRef(db);
+      const dateTime =
+        date && date !== todayISO() ? `${date}T12:00:00.000Z` : new Date().toISOString();
       const txn: TransactionRecord = {
         id: `txn-${Date.now()}`,
         referenceNo: ref,
@@ -1506,7 +1520,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         direction: 'debit',
         amount,
         balanceAfter: newBalance,
-        dateTime: new Date().toISOString(),
+        dateTime,
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
         processedById: session?.userId ?? 'ADMIN',
@@ -1605,6 +1619,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       interestPaid: number;
       remarks?: string;
       paymentMode?: PaymentMode;
+      date?: string;
     }) => {
       const acc = dbRef.current.savingsAccounts.find((a) => a.id === input.accountId);
       if (!acc) return { ok: false, error: 'Savings account not found.' };
@@ -1634,7 +1649,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const newInterestPaid = Math.round(((acc.lienInterestPaid ?? 0) + interest) * 100) / 100;
       const member = dbRef.current.members.find((m) => m.id === acc.memberId);
       const { ref, nextCounter } = nextTxnRef(dbRef.current);
-      const nowIso = new Date().toISOString();
+      const nowIso =
+        input.date && input.date !== todayISO()
+          ? `${input.date}T12:00:00.000Z`
+          : new Date().toISOString();
 
       const remarksText =
         input.remarks?.trim() ||
@@ -1905,13 +1923,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mdId: string,
       amount: number,
       remarks?: string,
-      paymentMode: PaymentMode = 'Cash'
+      paymentMode: PaymentMode = 'Cash',
+      date?: string
     ): TransactionRecord | null => {
       const md = db.mdAccounts.find((a) => a.id === mdId);
       if (!md || amount <= 0) return null;
       const member = db.members.find((m) => m.id === md.memberId);
       const newTotal = md.totalCollected + amount;
       const { ref, nextCounter } = nextTxnRef(db);
+      const dateTime =
+        date && date !== todayISO() ? `${date}T12:00:00.000Z` : new Date().toISOString();
       const txn: TransactionRecord = {
         id: `txn-${Date.now()}`,
         referenceNo: ref,
@@ -1924,7 +1945,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         amount,
         paymentMode,
         balanceAfter: newTotal,
-        dateTime: new Date().toISOString(),
+        dateTime,
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
         processedById: session?.userId ?? 'ADMIN',
@@ -2277,7 +2298,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       installmentNumber: number,
       applyPenalty: boolean,
       paymentMode: PaymentMode = 'Cash',
-      customAmount?: number
+      customAmount?: number,
+      date?: string
     ): TransactionRecord | null => {
       const rd = db.rdAccounts.find((r) => r.id === rdId);
       if (!rd) return null;
@@ -2292,6 +2314,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const totalAmt = instAmt + penalty;
       const newDeposited = rd.totalDeposited + instAmt;
       const { ref, nextCounter } = nextTxnRef(db);
+      const dateTime =
+        date && date !== todayISO() ? `${date}T12:00:00.000Z` : new Date().toISOString();
+      const paidDate = date || todayISO();
       const txn: TransactionRecord = {
         id: `txn-${Date.now()}`,
         referenceNo: ref,
@@ -2304,7 +2329,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         amount: totalAmt,
         paymentMode,
         balanceAfter: newDeposited,
-        dateTime: new Date().toISOString(),
+        dateTime,
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
         processedById: session?.userId ?? 'ADMIN',
@@ -2334,7 +2359,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                           ...it,
                           amount: instAmt,
                           status: 'Paid',
-                          paidDate: todayISO(),
+                          paidDate,
                           penalty,
                           transactionId: tSeq.ref,
                         }

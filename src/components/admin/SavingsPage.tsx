@@ -88,10 +88,12 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
     account: SavingsAccount;
   } | null>(null);
   const [txnAmount, setTxnAmount] = useState('');
+  const [txnDate, setTxnDate] = useState(todayISO());
   const [txnRemarks, setTxnRemarks] = useState('');
   const [txnPaymentMode, setTxnPaymentMode] = useState<PaymentMode>('Cash');
   const [openPaymentMode, setOpenPaymentMode] = useState<PaymentMode>('Cash');
   const [lienPayMode, setLienPayMode] = useState<PaymentMode>('Cash');
+  const [lienPayDate, setLienPayDate] = useState(todayISO());
   const [passbookAcc, setPassbookAcc] = useState<SavingsAccount | null>(null);
   const [registerAcc, setRegisterAcc] = useState<SavingsAccount | null>(null);
   const [lienAcc, setLienAcc] = useState<SavingsAccount | null>(null);
@@ -118,6 +120,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
     setLienPayInterest(String(suggestedInterest));
     setLienPayRemarks('');
     setLienPayMode('Cash');
+    setLienPayDate(todayISO());
   };
 
   const handleLienPaySubmit = (e: React.FormEvent) => {
@@ -131,6 +134,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
       interestPaid,
       remarks: lienPayRemarks.trim(),
       paymentMode: lienPayMode,
+      date: lienPayDate,
     });
     if (!res.ok) {
       notify(res.error || 'Could not record lien payment.', 'error');
@@ -229,7 +233,13 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
       return;
     }
     if (txnModal.type === 'deposit') {
-      const txn = savingsDeposit(txnModal.account.id, amt, txnRemarks.trim(), txnPaymentMode);
+      const txn = savingsDeposit(
+        txnModal.account.id,
+        amt,
+        txnRemarks.trim(),
+        txnPaymentMode,
+        txnDate
+      );
       if (txn) {
         notify(`Deposited ${formatINR(amt)} to ${txnModal.account.accountNumber}.`);
         setPrintDoc({
@@ -248,7 +258,7 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
         });
       }
     } else {
-      const res = savingsWithdraw(txnModal.account.id, amt, txnRemarks.trim());
+      const res = savingsWithdraw(txnModal.account.id, amt, txnRemarks.trim(), txnDate);
       if (!res.ok) {
         notify(res.error || 'Withdrawal failed.', 'error');
         return;
@@ -742,6 +752,15 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
 
             <PaymentModeSelector value={lienPayMode} onChange={setLienPayMode} />
             <div>
+              <label className="block font-medium text-[#172E47] mb-1">Collection Date</label>
+              <input
+                type="date"
+                value={lienPayDate}
+                onChange={(e) => setLienPayDate(e.target.value)}
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+            <div>
               <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
               <input
                 type="text"
@@ -1024,6 +1043,16 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
               onChange={(e) => setTxnAmount(e.target.value)}
               className="w-full px-3 py-2.5 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47] tabular-nums"
               placeholder="Enter amount"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Transaction Date *</label>
+            <input
+              type="date"
+              required
+              value={txnDate}
+              onChange={(e) => setTxnDate(e.target.value)}
+              className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
             />
           </div>
           {txnModal?.type === 'deposit' && (
@@ -1323,6 +1352,15 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
             </div>
 
             <PaymentModeSelector value={lienPayMode} onChange={setLienPayMode} />
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Collection Date</label>
+              <input
+                type="date"
+                value={lienPayDate}
+                onChange={(e) => setLienPayDate(e.target.value)}
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
             <div>
               <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
               <input

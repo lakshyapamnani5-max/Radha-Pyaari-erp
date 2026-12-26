@@ -71,6 +71,7 @@ export const MobileStaffView: React.FC = () => {
     rdPenalty?: number;
   } | null>(null);
   const [amount, setAmount] = useState('');
+  const [collectDate, setCollectDate] = useState(todayISO());
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('Cash');
   const [remarks, setRemarks] = useState('');
 
@@ -184,6 +185,7 @@ export const MobileStaffView: React.FC = () => {
   const openCollect = (target: NonNullable<typeof collectTarget>) => {
     setCollectTarget(target);
     setAmount(target.defaultAmount);
+    setCollectDate(todayISO());
     setPaymentMode('Cash');
     setRemarks('');
   };
@@ -198,7 +200,7 @@ export const MobileStaffView: React.FC = () => {
     }
 
     if (collectTarget.kind === 'SB') {
-      const txn = savingsDeposit(collectTarget.id, amt, remarks.trim(), paymentMode);
+      const txn = savingsDeposit(collectTarget.id, amt, remarks.trim(), paymentMode, collectDate);
       if (txn) {
         notify(`Collected ${formatINR(amt)} (${paymentMode}).`);
         setPrintDoc({
@@ -208,12 +210,13 @@ export const MobileStaffView: React.FC = () => {
           rows: [
             { label: 'Member', value: `${txn.memberName} (${txn.memberId})` },
             { label: 'Account', value: txn.accountNumber, mono: true },
+            { label: 'Date', value: formatDate(txn.dateTime) },
             { label: 'Payment Mode', value: paymentMode },
           ],
         });
       }
     } else if (collectTarget.kind === 'MD') {
-      const txn = recordMDCollection(collectTarget.id, amt, remarks.trim(), paymentMode);
+      const txn = recordMDCollection(collectTarget.id, amt, remarks.trim(), paymentMode, collectDate);
       if (txn) {
         notify(`Collected ${formatINR(amt)} (${paymentMode}).`);
         setPrintDoc({
@@ -223,6 +226,7 @@ export const MobileStaffView: React.FC = () => {
           rows: [
             { label: 'Member', value: `${txn.memberName} (${txn.memberId})` },
             { label: 'Account', value: txn.accountNumber, mono: true },
+            { label: 'Date', value: formatDate(txn.dateTime) },
             { label: 'Payment Mode', value: paymentMode },
           ],
         });
@@ -233,7 +237,8 @@ export const MobileStaffView: React.FC = () => {
         collectTarget.rdInstallmentNumber,
         (collectTarget.rdPenalty ?? 0) > 0,
         paymentMode,
-        amt
+        amt,
+        collectDate
       );
       if (txn) {
         notify(`RD instalment #${collectTarget.rdInstallmentNumber} collected (${paymentMode}).`);
@@ -243,6 +248,7 @@ export const MobileStaffView: React.FC = () => {
         loanId: collectTarget.id,
         amount: amt,
         paymentMode,
+        date: collectDate,
         remarks: remarks.trim(),
       });
       if (!res.ok) {
@@ -798,6 +804,16 @@ export const MobileStaffView: React.FC = () => {
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47]"
+            />
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Collection Date *</label>
+            <input
+              type="date"
+              required
+              value={collectDate}
+              onChange={(e) => setCollectDate(e.target.value)}
+              className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
             />
           </div>
           <PaymentModeSelector value={paymentMode} onChange={setPaymentMode} />
