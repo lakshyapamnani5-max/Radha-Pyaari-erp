@@ -62,22 +62,34 @@ export const LoansPage: React.FC = () => {
   const calcRate = Number(interestRate) || 0;
   const calcTenureVal = Math.max(1, Number(tenureValue) || 1);
   const calcYears =
-    tenureUnit === 'Weeks' ? calcTenureVal / 52 : tenureUnit === 'Years' ? calcTenureVal : calcTenureVal / 12;
+    tenureUnit === 'Days'
+      ? calcTenureVal / 365
+      : tenureUnit === 'Weeks'
+      ? calcTenureVal / 52
+      : tenureUnit === 'Years'
+      ? calcTenureVal
+      : calcTenureVal / 12;
   const calcTenureMonths =
-    tenureUnit === 'Weeks'
+    tenureUnit === 'Days'
+      ? Math.max(1, Math.round(calcTenureVal / 30))
+      : tenureUnit === 'Weeks'
       ? Math.max(1, Math.round(calcTenureVal / 4))
       : tenureUnit === 'Years'
       ? calcTenureVal * 12
       : calcTenureVal;
   const calcInstallments =
     repaymentFrequency === 'Daily'
-      ? tenureUnit === 'Weeks'
+      ? tenureUnit === 'Days'
+        ? calcTenureVal
+        : tenureUnit === 'Weeks'
         ? calcTenureVal * 7
         : tenureUnit === 'Years'
         ? calcTenureVal * 365
         : calcTenureVal * 30
       : repaymentFrequency === 'Weekly'
-      ? tenureUnit === 'Weeks'
+      ? tenureUnit === 'Days'
+        ? Math.max(1, Math.round(calcTenureVal / 7))
+        : tenureUnit === 'Weeks'
         ? calcTenureVal
         : tenureUnit === 'Years'
         ? calcTenureVal * 52
@@ -372,6 +384,7 @@ export const LoansPage: React.FC = () => {
                   onChange={(e) => setTenureUnit(e.target.value as LoanTenureUnit)}
                   className="flex-1 px-3 py-2 bg-white border border-[#D8D1C0] rounded text-[#172E47]"
                 >
+                  <option value="Days">Days</option>
                   <option value="Weeks">Weeks</option>
                   <option value="Months">Months</option>
                   <option value="Years">Years</option>

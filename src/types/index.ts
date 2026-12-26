@@ -304,7 +304,7 @@ export interface LoanEMIPayment {
 }
 
 export type LoanFrequency = 'Daily' | 'Weekly' | 'Monthly';
-export type LoanTenureUnit = 'Weeks' | 'Months' | 'Years';
+export type LoanTenureUnit = 'Days' | 'Weeks' | 'Months' | 'Years';
 
 export interface PersonalLoan {
   id: string;

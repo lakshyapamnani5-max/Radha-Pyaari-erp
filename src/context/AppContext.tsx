@@ -2810,22 +2810,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (principal <= 0) return { ok: false, error: 'Enter a valid loan amount.' };
 
       const years =
-        tUnit === 'Weeks' ? tVal / 52 : tUnit === 'Years' ? tVal : tVal / 12;
+        tUnit === 'Days'
+          ? tVal / 365
+          : tUnit === 'Weeks'
+          ? tVal / 52
+          : tUnit === 'Years'
+          ? tVal
+          : tVal / 12;
       const tenureMonths =
-        tUnit === 'Weeks'
+        tUnit === 'Days'
+          ? Math.max(1, Math.round(tVal / 30))
+          : tUnit === 'Weeks'
           ? Math.max(1, Math.round(tVal / 4))
           : tUnit === 'Years'
           ? tVal * 12
           : tVal;
       const totalInstallments =
         freq === 'Daily'
-          ? tUnit === 'Weeks'
+          ? tUnit === 'Days'
+            ? tVal
+            : tUnit === 'Weeks'
             ? tVal * 7
             : tUnit === 'Years'
             ? tVal * 365
             : tVal * 30
           : freq === 'Weekly'
-          ? tUnit === 'Weeks'
+          ? tUnit === 'Days'
+            ? Math.max(1, Math.round(tVal / 7))
+            : tUnit === 'Weeks'
             ? tVal
             : tUnit === 'Years'
             ? tVal * 52
