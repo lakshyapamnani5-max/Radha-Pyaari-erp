@@ -218,6 +218,7 @@ interface AppContextValue {
   }) => { fd: FDAccount; txn: TransactionRecord };
   renewFD: (fdId: string) => FDAccount | null;
   closeFDPremature: (fdId: string, closureAmount: number, remarks?: string) => TransactionRecord | null;
+  deleteFDAccount: (fdId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
 
   // RD
   openRDAccount: (input: {
@@ -2157,6 +2158,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [db, commitDb, session]
   );
 
+  const deleteFDAccount = useCallback(
+    async (fdId: string, adminPassword: string) => {
+      const check = await verifyAdminPassword(adminPassword);
+      if (!check.ok) return check;
+      try {
+        await commitDbAsync((prev) => ({
+          ...prev,
+          fdAccounts: prev.fdAccounts.filter((f) => f.id !== fdId),
+        }));
+        notify('Fixed Deposit account deleted.', 'info');
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Could not delete FD account from Firebase Realtime DB.',
+        };
+      }
+    },
+    [verifyAdminPassword, commitDbAsync, notify]
+  );
+
   // RECURRING DEPOSITS (RD)
   const openRDAccount = useCallback(
     (input: {
@@ -3204,6 +3229,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openFDAccount,
         renewFD,
         closeFDPremature,
+        deleteFDAccount,
         openRDAccount,
         collectRDInstallment,
         markRDInstallmentMissed,

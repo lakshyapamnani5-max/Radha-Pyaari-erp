@@ -1,18 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Printer, RefreshCw, XCircle } from 'lucide-react';
+import { Plus, Printer, RefreshCw, XCircle, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { AccountStatus, FDAccount, InterestPayoutType, MemberCategory, PaymentMode } from '../../types';
+import { AccountStatus, FDAccount, InterestPayoutType, MemberCategory, PaymentMode, UserRole } from '../../types';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import { formatDate, formatINR, todayISO } from '../../services/format';
 import { calculateFDInterestEarned, calculateFDMaturity } from '../../services/storage';
 import { StatusText } from '../common/StatusText';
-import { Modal } from '../common/Modal';
+import { Modal, PasswordConfirmDialog } from '../common/Modal';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 import { FDPrintModal, FDReceiptData } from '../common/FDPrintModal';
 
 export const FixedDepositsPage: React.FC = () => {
-  const { openFDAccount, renewFD, closeFDPremature, notify } = useApp();
+  const { session, openFDAccount, renewFD, closeFDPremature, deleteFDAccount, notify } = useApp();
   const db = useScopedDb();
 
   const [openModal, setOpenModal] = useState(false);
@@ -45,6 +45,7 @@ export const FixedDepositsPage: React.FC = () => {
   const [closureTarget, setClosureTarget] = useState<FDAccount | null>(null);
   const [closureAmount, setClosureAmount] = useState('');
   const [closureRemarks, setClosureRemarks] = useState('');
+  const [confirmDeleteFD, setConfirmDeleteFD] = useState<FDAccount | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
   const [fdReceiptData, setFdReceiptData] = useState<FDReceiptData | null>(null);
 
@@ -255,6 +256,16 @@ export const FixedDepositsPage: React.FC = () => {
                               <XCircle className="w-3.5 h-3.5" />
                             </button>
                           </>
+                        )}
+                        {session?.role === UserRole.Admin && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteFD(fd)}
+                            title="Delete FD account"
+                            className="p-1.5 text-[#991B1B] hover:bg-[#FEF2F2] rounded"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
                     </td>
@@ -469,6 +480,18 @@ export const FixedDepositsPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <PasswordConfirmDialog
+        open={!!confirmDeleteFD}
+        onClose={() => setConfirmDeleteFD(null)}
+        onConfirm={async (password) => {
+          if (!confirmDeleteFD) return { ok: false, error: 'No FD selected.' };
+          return deleteFDAccount(confirmDeleteFD.id, password);
+        }}
+        title="Delete Fixed Deposit?"
+        description={`This will permanently delete FD Account ${confirmDeleteFD?.accountNumber ?? ''}. Enter your Admin password to confirm.`}
+        confirmLabel="Delete FD"
+      />
 
       <FDPrintModal data={fdReceiptData} onClose={() => setFdReceiptData(null)} />
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
