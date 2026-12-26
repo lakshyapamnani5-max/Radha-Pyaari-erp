@@ -12,18 +12,19 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ArrowLeft,
+  Calendar,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { AccountStatus, Member, PaymentMode, TransactionStatus } from '../../types';
 import { formatDate, formatINR, todayISO } from '../../services/format';
 import { MemberAvatar, StatusText } from '../common/StatusText';
-import { Modal } from '../common/Modal';
+import { ConfirmDialog, Modal } from '../common/Modal';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 import { AddMemberPage } from '../admin/AddMemberPage';
 
-type MobileStaffTab = 'customers' | 'collect' | 'add' | 'ledger';
+type MobileStaffTab = 'customers' | 'collect' | 'collection' | 'add' | 'ledger';
 
 export const MobileStaffView: React.FC = () => {
   const {
@@ -40,6 +41,9 @@ export const MobileStaffView: React.FC = () => {
   const navigate = useNavigate();
 
   const [tab, setTab] = useState<MobileStaffTab>('customers');
+  const [homeFilter, setHomeFilter] = useState<'all' | 'unpaid' | 'ledger'>('all');
+  const [collectionDate, setCollectionDate] = useState(todayISO());
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedMemberId, setSelectedMemberId] = useState('');
   const [todayModalOpen, setTodayModalOpen] = useState(false);
@@ -81,6 +85,38 @@ export const MobileStaffView: React.FC = () => {
       txns: todayCredits,
     };
   }, [db.transactions, session]);
+
+  const paidTodayIds = useMemo(
+    () => new Set(todayStats.txns.map((t) => t.memberId)),
+    [todayStats.txns]
+  );
+
+  const unpaidTodayMembers = useMemo(
+    () => filteredMembers.filter((m) => !paidTodayIds.has(m.id)),
+    [filteredMembers, paidTodayIds]
+  );
+
+  const daywiseCollection = useMemo(() => {
+    const dayCredits = (db.transactions ?? []).filter(
+      (t) =>
+        t.status === TransactionStatus.Completed &&
+        t.direction === 'credit' &&
+        (t.dateTime ?? '').startsWith(collectionDate) &&
+        (t.processedById === session?.userId || (!t.processedById && t.processedBy === session?.name))
+    );
+    const cash = dayCredits
+      .filter((t) => t.paymentMode !== 'GPay / UPI')
+      .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const upi = dayCredits
+      .filter((t) => t.paymentMode === 'GPay / UPI')
+      .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    return {
+      total: cash + upi,
+      cash,
+      upi,
+      txns: dayCredits,
+    };
+  }, [db.transactions, collectionDate, session]);
 
   const filteredMembers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -216,7 +252,7 @@ export const MobileStaffView: React.FC = () => {
           )}
           <button
             type="button"
-            onClick={handleLogout}
+            onClick={() => setLogoutConfirmOpen(true)}
             aria-label="Logout"
             className="p-2 text-[#E5B8B8] hover:text-white rounded-lg"
           >
@@ -404,72 +440,211 @@ export const MobileStaffView: React.FC = () => {
             ) : (
               <div className="space-y-3">
                 {tab === 'customers' && (
-                  <button
-                    type="button"
-                    onClick={() => setTodayModalOpen(true)}
-                    className="w-full text-left rounded-2xl bg-gradient-to-br from-[#204569] via-[#133252] to-[#0D233A] p-4 text-white shadow-[0_8px_20px_rgba(17,44,72,0.18)] active:scale-[0.99] transition-transform"
-                  >
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-medium text-white/85">
-                        Today's Collection · {formatDate(todayISO())}
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setTodayModalOpen(true)}
+                      className="w-full text-left rounded-2xl bg-gradient-to-br from-[#204569] via-[#133252] to-[#0D233A] p-4 text-white shadow-[0_8px_20px_rgba(17,44,72,0.18)] active:scale-[0.99] transition-transform"
+                    >
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-medium text-white/85">
+                          Today's Collection · {formatDate(todayISO())}
+                        </p>
+                        <span className="text-[11px] font-mono text-[#E0C178]">
+                          {todayStats.count} entries →
+                        </span>
+                      </div>
+                      <p className="text-2xl font-bold tracking-tight tabular-nums mt-1.5">
+                        {formatINR(todayStats.total, true)}
                       </p>
-                      <span className="text-[11px] font-mono text-[#E0C178]">
-                        {todayStats.count} entries →
-                      </span>
+                      <div className="mt-2.5 pt-2.5 border-t border-white/15 flex items-center justify-between text-[11px] text-[#D3DCE6] font-mono">
+                        <span>Cash: {formatINR(todayStats.cash, true)}</span>
+                        <span>GPay/UPI: {formatINR(todayStats.upi, true)}</span>
+                      </div>
+                    </button>
+
+                    <div className="grid grid-cols-3 gap-1.5 bg-white border border-[#E2DAC6] p-1 rounded-xl text-[11px] font-medium">
+                      <button
+                        type="button"
+                        onClick={() => setHomeFilter('all')}
+                        className={`py-2 rounded-lg transition-colors ${
+                          homeFilter === 'all'
+                            ? 'bg-[#172E47] text-white'
+                            : 'text-[#5C6B7C]'
+                        }`}
+                      >
+                        All ({filteredMembers.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHomeFilter('unpaid')}
+                        className={`py-2 rounded-lg transition-colors ${
+                          homeFilter === 'unpaid'
+                            ? 'bg-[#991B1B] text-white'
+                            : 'text-[#991B1B]'
+                        }`}
+                      >
+                        Not Paid ({unpaidTodayMembers.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHomeFilter('ledger')}
+                        className={`py-2 rounded-lg transition-colors ${
+                          homeFilter === 'ledger'
+                            ? 'bg-[#8C6D2E] text-white'
+                            : 'text-[#8C6D2E]'
+                        }`}
+                      >
+                        Today's Ledger ({todayStats.count})
+                      </button>
                     </div>
-                    <p className="text-2xl font-bold tracking-tight tabular-nums mt-1.5">
-                      {formatINR(todayStats.total, true)}
-                    </p>
-                    <div className="mt-2.5 pt-2.5 border-t border-white/15 flex items-center justify-between text-[11px] text-[#D3DCE6] font-mono">
-                      <span>Cash: {formatINR(todayStats.cash, true)}</span>
-                      <span>GPay/UPI: {formatINR(todayStats.upi, true)}</span>
-                    </div>
-                  </button>
+                  </>
                 )}
 
-                <div className="relative">
-                  <Search className="w-4 h-4 text-[#5C6B7C] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search assigned customers…"
-                    className="w-full pl-9 pr-3 py-2.5 text-xs bg-white border border-[#D8D1C0] rounded-xl text-[#172E47]"
-                  />
-                </div>
-
-                {filteredMembers.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-[#5C6B7C]">
-                    No assigned customers found.
-                  </p>
-                ) : (
+                {tab === 'customers' && homeFilter === 'ledger' ? (
                   <div className="space-y-2">
-                    {filteredMembers.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setSelectedMemberId(m.id)}
-                        className="w-full bg-white border border-[#E2DAC6] rounded-xl p-3.5 flex items-center justify-between gap-3 text-left"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <MemberAvatar name={m.fullName} color={m.avatarColor} size="sm" />
+                    {todayStats.txns.length === 0 ? (
+                      <p className="py-8 text-center text-xs text-[#5C6B7C]">
+                        No collections recorded today.
+                      </p>
+                    ) : (
+                      todayStats.txns.map((t) => (
+                        <div
+                          key={t.id}
+                          className="bg-white border border-[#E2DAC6] rounded-xl p-3 flex items-center justify-between gap-2 text-xs"
+                        >
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-[#172E47] truncate">
-                              {m.fullName}
-                            </p>
-                            <p className="text-[11px] font-mono text-[#5C6B7C]">
-                              {m.id} · {m.mobile || 'No phone'}
+                            <p className="font-semibold text-[#172E47] truncate">{t.memberName}</p>
+                            <p className="text-[11px] font-mono text-[#5C6B7C] truncate">
+                              {t.type} · {t.accountNumber} · {t.paymentMode ?? 'Cash'}
                             </p>
                           </div>
+                          <p className="font-mono font-bold text-[#166534] tabular-nums shrink-0">
+                            +{formatINR(t.amount, true)}
+                          </p>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-[#8C6D2E] shrink-0" />
-                      </button>
-                    ))}
+                      ))
+                    )}
                   </div>
+                ) : (
+                  <>
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-[#5C6B7C] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Search assigned customers…"
+                        className="w-full pl-9 pr-3 py-2.5 text-xs bg-white border border-[#D8D1C0] rounded-xl text-[#172E47]"
+                      />
+                    </div>
+
+                    {(tab === 'customers' && homeFilter === 'unpaid'
+                      ? unpaidTodayMembers
+                      : filteredMembers
+                    ).length === 0 ? (
+                      <p className="py-8 text-center text-xs text-[#5C6B7C]">
+                        {tab === 'customers' && homeFilter === 'unpaid'
+                          ? 'All assigned customers have paid today!'
+                          : 'No assigned customers found.'}
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {(tab === 'customers' && homeFilter === 'unpaid'
+                          ? unpaidTodayMembers
+                          : filteredMembers
+                        ).map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setSelectedMemberId(m.id)}
+                            className="w-full bg-white border border-[#E2DAC6] rounded-xl p-3.5 flex items-center justify-between gap-3 text-left"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <MemberAvatar name={m.fullName} color={m.avatarColor} size="sm" />
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-[#172E47] truncate">
+                                  {m.fullName}
+                                </p>
+                                <p className="text-[11px] font-mono text-[#5C6B7C]">
+                                  {m.id} · {m.mobile || 'No phone'}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {!paidTodayIds.has(m.id) && (
+                                <span className="px-2 py-0.5 text-[10px] font-semibold rounded bg-[#FEF2F2] text-[#991B1B]">
+                                  Unpaid
+                                </span>
+                              )}
+                              <ChevronRight className="w-4 h-4 text-[#8C6D2E]" />
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
           </>
+        )}
+
+        {tab === 'collection' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-serif-heading text-base font-bold text-[#172E47]">
+                Daywise Collection
+              </h2>
+              <input
+                type="date"
+                value={collectionDate}
+                onChange={(e) => setCollectionDate(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-white border border-[#D8D1C0] rounded-lg text-[#172E47]"
+              />
+            </div>
+
+            <div className="rounded-2xl bg-gradient-to-br from-[#204569] via-[#133252] to-[#0D233A] p-4 text-white">
+              <div className="flex items-center justify-between">
+                <p className="text-xs text-white/85">{formatDate(collectionDate)}</p>
+                <span className="text-[11px] font-mono text-[#E0C178]">
+                  {daywiseCollection.txns.length} entries
+                </span>
+              </div>
+              <p className="text-2xl font-bold tracking-tight tabular-nums mt-1">
+                {formatINR(daywiseCollection.total, true)}
+              </p>
+              <div className="mt-2 pt-2 border-t border-white/15 flex items-center justify-between text-[11px] text-[#D3DCE6] font-mono">
+                <span>Cash: {formatINR(daywiseCollection.cash, true)}</span>
+                <span>GPay/UPI: {formatINR(daywiseCollection.upi, true)}</span>
+              </div>
+            </div>
+
+            {daywiseCollection.txns.length === 0 ? (
+              <p className="py-8 text-center text-xs text-[#5C6B7C]">
+                No collections found for {formatDate(collectionDate)}.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {daywiseCollection.txns.map((t) => (
+                  <div
+                    key={t.id}
+                    className="bg-white border border-[#E2DAC6] rounded-xl p-3 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#172E47] truncate">{t.memberName}</p>
+                      <p className="text-[11px] font-mono text-[#5C6B7C] truncate">
+                        {t.type} · {t.accountNumber} · {t.paymentMode ?? 'Cash'}
+                      </p>
+                    </div>
+                    <p className="font-mono font-bold text-[#166534] tabular-nums shrink-0">
+                      +{formatINR(t.amount, true)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         {tab === 'add' && (
@@ -524,12 +699,13 @@ export const MobileStaffView: React.FC = () => {
       </main>
 
       {/* Bottom Pill Nav */}
-      <nav className="fixed bottom-3 left-3 right-3 z-30 bg-white/95 backdrop-blur border border-[#E2DAC6] rounded-full px-2 py-1.5 shadow-lg grid grid-cols-4 gap-1">
+      <nav className="fixed bottom-3 left-2 right-2 z-30 bg-white/95 backdrop-blur border border-[#E2DAC6] rounded-full px-1.5 py-1.5 shadow-lg grid grid-cols-5 gap-0.5">
         {(
           [
             ['customers', 'Customers', Users],
             ['collect', 'Collect', IndianRupee],
-            ['add', 'Add Member', UserPlus],
+            ['collection', 'Collection', Calendar],
+            ['add', 'Add', UserPlus],
             ['ledger', 'Ledger', FileText],
           ] as [MobileStaffTab, string, React.ComponentType<{ className?: string }>][]
         ).map(([id, label, Icon]) => {
@@ -640,6 +816,16 @@ export const MobileStaffView: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={logoutConfirmOpen}
+        onClose={() => setLogoutConfirmOpen(false)}
+        onConfirm={handleLogout}
+        title="Confirm Logout?"
+        description="Are you sure you want to sign out of the Agent Mobile Portal?"
+        confirmLabel="Logout"
+        destructive
+      />
 
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
     </div>
