@@ -100,3 +100,63 @@ export function formatAddress(m: {
     .filter(Boolean)
     .join(', ');
 }
+
+export function formatDateDDMMYYYY(dateStr?: string): string {
+  if (!dateStr) return '—';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+export function numberToIndianWords(num: number): string {
+  const n = Math.floor(Math.abs(Number(num) || 0));
+  if (n === 0) return 'ZERO';
+  const ones = [
+    '',
+    'ONE',
+    'TWO',
+    'THREE',
+    'FOUR',
+    'FIVE',
+    'SIX',
+    'SEVEN',
+    'EIGHT',
+    'NINE',
+    'TEN',
+    'ELEVEN',
+    'TWELVE',
+    'THIRTEEN',
+    'FOURTEEN',
+    'FIFTEEN',
+    'SIXTEEN',
+    'SEVENTEEN',
+    'EIGHTEEN',
+    'NINETEEN',
+  ];
+  const tens = ['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY', 'EIGHTY', 'NINETY'];
+  const twoDigits = (val: number): string => {
+    if (val < 20) return ones[val];
+    return `${tens[Math.floor(val / 10)]}${val % 10 ? ' ' + ones[val % 10] : ''}`;
+  };
+  const threeDigits = (val: number): string => {
+    const h = Math.floor(val / 100);
+    const rem = val % 100;
+    return `${h ? ones[h] + ' HUNDRED' : ''}${h && rem ? ' ' : ''}${rem ? twoDigits(rem) : ''}`;
+  };
+
+  const parts: string[] = [];
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  const rest = n % 1000;
+
+  if (crore) parts.push(`${twoDigits(crore)} CRORE`);
+  if (lakh) parts.push(`${twoDigits(lakh)} LAKH`);
+  if (thousand) parts.push(`${twoDigits(thousand)} THOUSAND`);
+  if (rest) parts.push(threeDigits(rest));
+
+  return parts.join(' ');
+}

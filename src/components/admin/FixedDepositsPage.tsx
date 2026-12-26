@@ -9,6 +9,7 @@ import { calculateFDInterestEarned, calculateFDMaturity } from '../../services/s
 import { StatusText } from '../common/StatusText';
 import { Modal } from '../common/Modal';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
+import { FDPrintModal, FDReceiptData } from '../common/FDPrintModal';
 
 export const FixedDepositsPage: React.FC = () => {
   const { openFDAccount, renewFD, closeFDPremature, notify } = useApp();
@@ -45,6 +46,7 @@ export const FixedDepositsPage: React.FC = () => {
   const [closureAmount, setClosureAmount] = useState('');
   const [closureRemarks, setClosureRemarks] = useState('');
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
+  const [fdReceiptData, setFdReceiptData] = useState<FDReceiptData | null>(null);
 
   const activeScheme =
     db.settings.fdSchemes.find((s) => s.id === schemeId) ?? db.settings.fdSchemes[0];
@@ -96,28 +98,10 @@ export const FixedDepositsPage: React.FC = () => {
 
   const printFDReceipt = (fd: FDAccount, refNo?: string) => {
     const member = db.members.find((m) => m.id === fd.memberId);
-    setPrintDoc({
-      title: 'Fixed Deposit (FD) Receipt',
-      referenceNo: refNo ?? fd.accountNumber,
-      subtitle: 'Illustrative demo interest rate — not an actual society rate.',
-      amountHighlight: {
-        label: 'Maturity Value',
-        value: formatINR(fd.maturityAmount),
-      },
-      rows: [
-        { label: 'FD Account Number', value: fd.accountNumber, mono: true, emphasis: true },
-        { label: 'Member Name', value: member?.fullName ?? fd.memberId, emphasis: true },
-        { label: 'Member ID', value: fd.memberId, mono: true },
-        { label: 'Scheme', value: fd.schemeName },
-        { label: 'Principal Amount', value: formatINR(fd.principalAmount), mono: true },
-        { label: 'Interest Rate (Demo)', value: `${fd.interestRate}% p.a.` },
-        { label: 'Tenure', value: `${fd.tenureMonths} Months` },
-        { label: 'Opening Date', value: formatDate(fd.openingDate) },
-        { label: 'Maturity Date', value: formatDate(fd.maturityDate), emphasis: true },
-        { label: 'Payout Type', value: fd.payoutType },
-        { label: 'Auto-Renewal', value: fd.autoRenew ? 'Enabled' : 'Disabled' },
-        { label: 'Status', value: fd.status },
-      ],
+    setFdReceiptData({
+      fd,
+      member,
+      receiptNo: refNo ?? fd.accountNumber,
     });
   };
 
@@ -486,6 +470,7 @@ export const FixedDepositsPage: React.FC = () => {
         </form>
       </Modal>
 
+      <FDPrintModal data={fdReceiptData} onClose={() => setFdReceiptData(null)} />
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
     </div>
   );
