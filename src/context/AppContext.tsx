@@ -373,82 +373,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Subscribe to Firebase Realtime Database once authenticated
+  // One-time initial seed/sync only if local cache is empty; updates happen on actions only
   useEffect(() => {
     if (!firebaseUser) return;
 
     const isAdminUser =
       (firebaseUser.email ?? '').toLowerCase() === dbRef.current.admin.email.toLowerCase();
 
-    const unsubscribe = subscribeDatabaseFromRTDB(
-      (remoteDb) => {
-        if (remoteDb) {
-          dbRef.current = remoteDb;
-          setDb(remoteDb);
-          saveDatabase(remoteDb);
-          if (isAdminUser) {
-            const indexKey = JSON.stringify(buildStaffAuthIndex(remoteDb.staff));
-            if (indexKey !== lastSyncedStaffAuthRef.current) {
-              lastSyncedStaffAuthRef.current = indexKey;
-              syncStaffAuthIndexToRTDB(remoteDb.staff).catch(() => {
-                // Non-fatal if RTDB rules have not been updated for staffAuth yet
-              });
-            }
-          }
-        } else if (isAdminUser && !rtdbSeedAttemptedRef.current) {
-          rtdbSeedAttemptedRef.current = true;
-          pushDatabaseToRTDB(dbRef.current).catch((err) => {
-            notify(
-              `Firebase Realtime DB write failed: ${
-                err instanceof Error ? err.message : 'check database rules'
-              }`,
-              'error'
-            );
-          });
-          syncStaffAuthIndexToRTDB(dbRef.current.staff).catch(() => {
-            // Non-fatal if RTDB rules have not been updated for staffAuth yet
-          });
-        }
-      },
-      (err) => {
-        notify(
-          `Firebase Realtime DB read error: ${err.message}. Check RTDB rules in Firebase Console.`,
-          'error'
-        );
-      }
-    );
+    const hasLocalData =
+      dbRef.current.members.length > 0 ||
+      dbRef.current.staff.length > 0 ||
+      dbRef.current.transactions.length > 0;
 
-    const refreshFromServer = () => {
-      ensureRTDBOnline();
+    if (!hasLocalData && !rtdbSeedAttemptedRef.current) {
+      rtdbSeedAttemptedRef.current = true;
       fetchDatabaseFromRTDB()
         .then((remoteDb) => {
           if (remoteDb) {
             dbRef.current = remoteDb;
             setDb(remoteDb);
             saveDatabase(remoteDb);
+            if (isAdminUser) {
+              const indexKey = JSON.stringify(buildStaffAuthIndex(remoteDb.staff));
+              if (indexKey !== lastSyncedStaffAuthRef.current) {
+                lastSyncedStaffAuthRef.current = indexKey;
+                syncStaffAuthIndexToRTDB(remoteDb.staff).catch(() => {});
+              }
+            }
+          } else if (isAdminUser) {
+            pushDatabaseToRTDB(dbRef.current).catch((err) => {
+              notify(
+                `Firebase Realtime DB write failed: ${
+                  err instanceof Error ? err.message : 'check database rules'
+                }`,
+                'error'
+              );
+            });
+            syncStaffAuthIndexToRTDB(dbRef.current.staff).catch(() => {});
           }
         })
         .catch(() => {
-          // Listener error handler already surfaces persistent permission issues
+          // Local cache remains active
         });
-    };
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        refreshFromServer();
-      }
-    };
-
-    window.addEventListener('focus', refreshFromServer);
-    window.addEventListener('online', refreshFromServer);
-    document.addEventListener('visibilitychange', handleVisibility);
-
-    return () => {
-      unsubscribe();
-      window.removeEventListener('focus', refreshFromServer);
-      window.removeEventListener('online', refreshFromServer);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
+    }
   }, [firebaseUser, notify]);
 
   const commitDbAsync = useCallback(
