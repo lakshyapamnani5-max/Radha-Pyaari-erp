@@ -11,6 +11,8 @@ import {
   FDAccount,
   InterestPayoutType,
   LienPaymentRecord,
+  LoanFrequency,
+  LoanTenureUnit,
   MDAccount,
   Member,
   MemberCategory,
@@ -274,6 +276,9 @@ interface AppContextValue {
     principalAmount: number;
     interestRate: number;
     tenureMonths: number;
+    tenureValue?: number;
+    tenureUnit?: LoanTenureUnit;
+    repaymentFrequency?: LoanFrequency;
     issuedDate: string;
     paymentMode?: PaymentMode;
     remarks?: string;
@@ -2797,19 +2802,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       principalAmount: number;
       interestRate: number;
       tenureMonths: number;
+      tenureValue?: number;
+      tenureUnit?: LoanTenureUnit;
+      repaymentFrequency?: LoanFrequency;
       issuedDate: string;
       paymentMode?: PaymentMode;
       remarks?: string;
     }) => {
       const principal = Math.round((Number(input.principalAmount) || 0) * 100) / 100;
       const rate = Math.max(0, Number(input.interestRate) || 0);
-      const tenure = Math.max(1, Math.round(Number(input.tenureMonths) || 1));
+      const tVal = Math.max(1, Math.round(Number(input.tenureValue ?? input.tenureMonths) || 1));
+      const tUnit: LoanTenureUnit = input.tenureUnit ?? 'Months';
+      const freq: LoanFrequency = input.repaymentFrequency ?? 'Monthly';
       if (!input.memberId) return { ok: false, error: 'Select a member.' };
       if (principal <= 0) return { ok: false, error: 'Enter a valid loan amount.' };
 
-      const totalInterest = Math.round(principal * (rate / 100) * (tenure / 12) * 100) / 100;
+      const years =
+        tUnit === 'Weeks' ? tVal / 52 : tUnit === 'Years' ? tVal : tVal / 12;
+      const tenureMonths =
+        tUnit === 'Weeks'
+          ? Math.max(1, Math.round(tVal / 4))
+          : tUnit === 'Years'
+          ? tVal * 12
+          : tVal;
+      const totalInstallments =
+        freq === 'Daily'
+          ? tUnit === 'Weeks'
+            ? tVal * 7
+            : tUnit === 'Years'
+            ? tVal * 365
+            : tVal * 30
+          : freq === 'Weekly'
+          ? tUnit === 'Weeks'
+            ? tVal
+            : tUnit === 'Years'
+            ? tVal * 52
+            : tVal * 4
+          : tenureMonths;
+
+      const totalInterest = Math.round(principal * (rate / 100) * years * 100) / 100;
       const totalPayable = Math.round((principal + totalInterest) * 100) / 100;
-      const emiAmount = Math.round((totalPayable / tenure) * 100) / 100;
+      const emiAmount = Math.round((totalPayable / Math.max(1, totalInstallments)) * 100) / 100;
 
       const nextLoanSeq = (dbRef.current.counters.loan ?? 500000) + 1;
       const loanNumber = `RP-LN-${nextLoanSeq}`;
@@ -2822,7 +2855,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         memberId: input.memberId,
         principalAmount: principal,
         interestRate: rate,
-        tenureMonths: tenure,
+        tenureMonths,
+        tenureValue: tVal,
+        tenureUnit: tUnit,
+        repaymentFrequency: freq,
         issuedDate: input.issuedDate || todayISO(),
         emiAmount,
         totalInterest,
@@ -2855,7 +2891,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         processedById: session?.userId ?? 'ADMIN',
         remarks:
           input.remarks?.trim() ||
-          `Personal Loan issued (${tenure}m @ ${rate}% p.a., EMI ₹${emiAmount.toLocaleString('en-IN')})`,
+          `Personal Loan issued (${tVal} ${tUnit} · ${freq} @ ${rate}% p.a., EMI ₹${emiAmount.toLocaleString('en-IN')})`,
       };
 
       commitDb((prev) => {

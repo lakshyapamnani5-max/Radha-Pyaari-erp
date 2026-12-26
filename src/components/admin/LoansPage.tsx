@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Search, BookOpen, Printer, IndianRupee, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { PaymentMode, PersonalLoan, UserRole } from '../../types';
+import { LoanFrequency, LoanTenureUnit, PaymentMode, PersonalLoan, UserRole } from '../../types';
 import { formatDate, formatINR, todayISO } from '../../services/format';
 import { StatusText } from '../common/StatusText';
 import { Modal, PasswordConfirmDialog } from '../common/Modal';
@@ -29,7 +29,9 @@ export const LoansPage: React.FC = () => {
 
   const [principalAmount, setPrincipalAmount] = useState('25000');
   const [issuedDate, setIssuedDate] = useState(todayISO());
-  const [tenureMonths, setTenureMonths] = useState('12');
+  const [tenureValue, setTenureValue] = useState('12');
+  const [tenureUnit, setTenureUnit] = useState<LoanTenureUnit>('Months');
+  const [repaymentFrequency, setRepaymentFrequency] = useState<LoanFrequency>('Monthly');
   const [interestRate, setInterestRate] = useState('14');
   const [disbursalMode, setDisbursalMode] = useState<PaymentMode>('Cash');
   const [remarks, setRemarks] = useState('');
@@ -58,10 +60,32 @@ export const LoansPage: React.FC = () => {
 
   const calcPrincipal = Number(principalAmount) || 0;
   const calcRate = Number(interestRate) || 0;
-  const calcTenure = Math.max(1, Number(tenureMonths) || 1);
-  const calcInterest = Math.round(calcPrincipal * (calcRate / 100) * (calcTenure / 12) * 100) / 100;
+  const calcTenureVal = Math.max(1, Number(tenureValue) || 1);
+  const calcYears =
+    tenureUnit === 'Weeks' ? calcTenureVal / 52 : tenureUnit === 'Years' ? calcTenureVal : calcTenureVal / 12;
+  const calcTenureMonths =
+    tenureUnit === 'Weeks'
+      ? Math.max(1, Math.round(calcTenureVal / 4))
+      : tenureUnit === 'Years'
+      ? calcTenureVal * 12
+      : calcTenureVal;
+  const calcInstallments =
+    repaymentFrequency === 'Daily'
+      ? tenureUnit === 'Weeks'
+        ? calcTenureVal * 7
+        : tenureUnit === 'Years'
+        ? calcTenureVal * 365
+        : calcTenureVal * 30
+      : repaymentFrequency === 'Weekly'
+      ? tenureUnit === 'Weeks'
+        ? calcTenureVal
+        : tenureUnit === 'Years'
+        ? calcTenureVal * 52
+        : calcTenureVal * 4
+      : calcTenureMonths;
+  const calcInterest = Math.round(calcPrincipal * (calcRate / 100) * calcYears * 100) / 100;
   const calcPayable = Math.round((calcPrincipal + calcInterest) * 100) / 100;
-  const calcEmi = Math.round((calcPayable / calcTenure) * 100) / 100;
+  const calcEmi = Math.round((calcPayable / Math.max(1, calcInstallments)) * 100) / 100;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -82,7 +106,10 @@ export const LoansPage: React.FC = () => {
       memberId,
       principalAmount: calcPrincipal,
       interestRate: calcRate,
-      tenureMonths: calcTenure,
+      tenureMonths: calcTenureMonths,
+      tenureValue: calcTenureVal,
+      tenureUnit,
+      repaymentFrequency,
       issuedDate,
       paymentMode: disbursalMode,
       remarks,
@@ -104,9 +131,10 @@ export const LoansPage: React.FC = () => {
         { label: 'Member Name', value: m?.fullName ?? loan.memberId, emphasis: true },
         { label: 'Member ID', value: loan.memberId, mono: true },
         { label: 'Loan Issued On', value: formatDate(loan.issuedDate) },
-        { label: 'Tenure', value: `${loan.tenureMonths} Months` },
+        { label: 'Tenure', value: `${loan.tenureValue ?? loan.tenureMonths} ${loan.tenureUnit ?? 'Months'}` },
+        { label: 'Repayment', value: loan.repaymentFrequency ?? 'Monthly' },
         { label: 'Interest Rate', value: `${loan.interestRate}% p.a.` },
-        { label: 'Monthly EMI', value: formatINR(loan.emiAmount, true), mono: true },
+        { label: `${loan.repaymentFrequency ?? 'Monthly'} EMI`, value: formatINR(loan.emiAmount, true), mono: true },
         { label: 'Total Payable', value: formatINR(loan.totalPayable, true), mono: true, emphasis: true },
       ],
     });
@@ -219,7 +247,7 @@ export const LoansPage: React.FC = () => {
                         {formatDate(loan.issuedDate)}
                       </td>
                       <td className="px-4 py-3 text-[#172E47] whitespace-nowrap">
-                        {loan.tenureMonths}m @ {loan.interestRate}% p.a.
+                        {loan.tenureValue ?? loan.tenureMonths} {loan.tenureUnit ?? 'Months'} ({loan.repaymentFrequency ?? 'Monthly'}) @ {loan.interestRate}% p.a.
                       </td>
                       <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatINR(loan.principalAmount, true)}
@@ -316,16 +344,39 @@ export const LoansPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block font-medium text-[#172E47] mb-1">Tenure (Months) *</label>
-              <input
-                type="number"
-                required
-                min={1}
-                max={120}
-                value={tenureMonths}
-                onChange={(e) => setTenureMonths(e.target.value)}
-                className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded text-[#172E47]"
-              />
+              <label className="block font-medium text-[#172E47] mb-1">Repayment Frequency *</label>
+              <select
+                value={repaymentFrequency}
+                onChange={(e) => setRepaymentFrequency(e.target.value as LoanFrequency)}
+                className="w-full px-3 py-2 bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+              >
+                <option value="Daily">Daily</option>
+                <option value="Weekly">Weekly</option>
+                <option value="Monthly">Monthly</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Tenure *</label>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={500}
+                  value={tenureValue}
+                  onChange={(e) => setTenureValue(e.target.value)}
+                  className="w-24 px-3 py-2 font-mono border border-[#D8D1C0] rounded text-[#172E47]"
+                />
+                <select
+                  value={tenureUnit}
+                  onChange={(e) => setTenureUnit(e.target.value as LoanTenureUnit)}
+                  className="flex-1 px-3 py-2 bg-white border border-[#D8D1C0] rounded text-[#172E47]"
+                >
+                  <option value="Weeks">Weeks</option>
+                  <option value="Months">Months</option>
+                  <option value="Years">Years</option>
+                </select>
+              </div>
             </div>
             <div>
               <label className="block font-medium text-[#172E47] mb-1">
@@ -374,7 +425,7 @@ export const LoansPage: React.FC = () => {
               </p>
             </div>
             <div>
-              <p className="text-[11px] text-[#5C6B7C]">Monthly EMI</p>
+              <p className="text-[11px] text-[#5C6B7C]">{repaymentFrequency} EMI</p>
               <p className="font-mono font-bold text-[#8C6D2E] mt-0.5">
                 {formatINR(calcEmi, true)}
               </p>

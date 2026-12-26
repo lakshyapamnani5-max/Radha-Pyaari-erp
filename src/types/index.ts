@@ -303,6 +303,9 @@ export interface LoanEMIPayment {
   remarks?: string;
 }
 
+export type LoanFrequency = 'Daily' | 'Weekly' | 'Monthly';
+export type LoanTenureUnit = 'Weeks' | 'Months' | 'Years';
+
 export interface PersonalLoan {
   id: string;
   loanNumber: string; // RP-LN-500001
@@ -310,6 +313,9 @@ export interface PersonalLoan {
   principalAmount: number;
   interestRate: number; // % p.a.
   tenureMonths: number;
+  tenureValue?: number;
+  tenureUnit?: LoanTenureUnit;
+  repaymentFrequency?: LoanFrequency;
   issuedDate: string; // YYYY-MM-DD
   emiAmount: number;
   totalInterest: number;
