@@ -14,6 +14,7 @@ import { SettingsPage } from '../components/admin/SettingsPage';
 import { StaffPage } from '../components/admin/StaffPage';
 import { ClosingAccountsPage } from '../components/admin/ClosingAccountsPage';
 import { AccountingPage } from '../components/admin/AccountingPage';
+import { DaywiseCollectionPage } from '../components/admin/DaywiseCollectionPage';
 
 export const AdminPortal: React.FC = () => {
   const [section, setSection] = useState<AdminSection>('dashboard');
@@ -78,6 +79,8 @@ export const AdminPortal: React.FC = () => {
         return <RecurringDepositsPage />;
       case 'transactions':
         return <TransactionsPage />;
+      case 'daywise-collection':
+        return <DaywiseCollectionPage />;
       case 'staff':
         return <StaffPage />;
       case 'loans':

@@ -108,6 +108,7 @@ export const StaffPortal: React.FC = () => {
       onNavigate={(next) => {
         if (
           next === 'dashboard' ||
+          next === 'daywise-collection' ||
           next === 'staff' ||
           next === 'settings' ||
           next === 'reports' ||

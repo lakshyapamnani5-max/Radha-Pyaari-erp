@@ -38,6 +38,7 @@ export type AdminSection =
   | 'fd'
   | 'rd'
   | 'transactions'
+  | 'daywise-collection'
   | 'staff'
   | 'loans'
   | 'closing'
@@ -67,6 +68,7 @@ const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string }> 
   fd: { title: 'Fixed Deposits (FD)', breadcrumb: 'Fixed Deposits (FD)' },
   rd: { title: 'Recurring Deposits (RD)', breadcrumb: 'Recurring Deposits (RD)' },
   transactions: { title: 'Transactions', breadcrumb: 'Transactions' },
+  'daywise-collection': { title: 'Daywise Collection', breadcrumb: 'Daywise Collection' },
   staff: { title: 'Field Staff & Agents', breadcrumb: 'Staff' },
   loans: { title: 'Loans', breadcrumb: 'Loans' },
   closing: { title: 'Closing Accounts', breadcrumb: 'Accounts / Closing Accounts' },
@@ -309,6 +311,17 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           <ArrowLeftRight className="w-4 h-4 shrink-0" />
           <span className="truncate">Transactions</span>
         </button>
+
+        {!isStaffMode && (
+          <button
+            type="button"
+            onClick={() => handleSelect('daywise-collection')}
+            className={navItemClass(activeSection === 'daywise-collection')}
+          >
+            <Calendar className="w-4 h-4 shrink-0" />
+            <span className="truncate">Daywise Collection</span>
+          </button>
+        )}
 
         {!isStaffMode && (
           <button

@@ -499,23 +499,6 @@ export const MobileStaffView: React.FC = () => {
                       </div>
                     </button>
 
-                    <div className="bg-white border border-[#E2DAC6] rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs">
-                      <div>
-                        <p className="text-[10.5px] text-[#5C6B7C]">
-                          Commission ({staffRecord?.commissionRate ?? 0}%)
-                        </p>
-                        <p className="font-mono font-bold text-[#166534] tabular-nums">
-                          Today: {formatINR(todayStats.commission, true)}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-[10.5px] text-[#5C6B7C]">Total Earned</p>
-                        <p className="font-mono font-bold text-[#8C6D2E] tabular-nums">
-                          {formatINR(staffMetrics?.totalCommission ?? todayStats.commission, true)}
-                        </p>
-                      </div>
-                    </div>
-
                     <div className="grid grid-cols-3 gap-1.5 bg-white border border-[#E2DAC6] p-1 rounded-xl text-[11px] font-medium">
                       <button
                         type="button"
@@ -670,9 +653,6 @@ export const MobileStaffView: React.FC = () => {
               <div className="mt-2 pt-2 border-t border-white/15 flex items-center justify-between text-[11px] text-[#D3DCE6] font-mono">
                 <span>Cash: {formatINR(daywiseCollection.cash, true)}</span>
                 <span>GPay/UPI: {formatINR(daywiseCollection.upi, true)}</span>
-                <span className="text-[#E0C178]">
-                  Comm: {formatINR(daywiseCollection.commission, true)}
-                </span>
               </div>
             </div>
 
