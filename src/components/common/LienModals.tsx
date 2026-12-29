@@ -34,7 +34,8 @@ interface ManageLienModalProps {
     lienAmount: number,
     remarks?: string,
     tenureValue?: number,
-    tenureUnit?: LienTenureUnit
+    tenureUnit?: LienTenureUnit,
+    interestRate?: number
   ) => { ok: boolean; error?: string };
   label?: string;
   showAvailableAfterLien?: boolean;
@@ -49,6 +50,7 @@ export const ManageLienModal: React.FC<ManageLienModalProps> = ({
 }) => {
   const { db, notify } = useApp();
   const [amountInput, setAmountInput] = useState('');
+  const [rateInput, setRateInput] = useState('');
   const [tenureValue, setTenureValue] = useState('1');
   const [tenureUnit, setTenureUnit] = useState<LienTenureUnit>('Months');
   const [remarksInput, setRemarksInput] = useState('');
@@ -56,17 +58,20 @@ export const ManageLienModal: React.FC<ManageLienModalProps> = ({
   useEffect(() => {
     if (account) {
       setAmountInput(String(account.lienRemaining ?? account.lienAmount ?? 0));
+      setRateInput(String(account.lienInterestRate ?? db.settings.savingsLienInterestRate ?? 18));
       setTenureValue(String(account.lienTenureValue ?? 1));
       setTenureUnit(account.lienTenureUnit ?? 'Months');
       setRemarksInput(account.lienRemarks ?? '');
     }
-  }, [account]);
+  }, [account, db.settings.savingsLienInterestRate]);
 
-  const rate = db.settings.savingsLienInterestRate ?? 18;
+  const rate = Math.max(0, Number(rateInput) || 0);
   const cleanAmount = Number(amountInput) || 0;
   const cleanTenureVal = Math.max(1, Math.round(Number(tenureValue) || 1));
+  const dailyInterest = calculateLienTenureInterest(cleanAmount, rate, 1, 'Days');
+  const weeklyInterest = calculateLienTenureInterest(cleanAmount, rate, 1, 'Weeks');
+  const monthlyInterest = calculateLienTenureInterest(cleanAmount, rate, 1, 'Months');
   const tenureInterest = calculateLienTenureInterest(cleanAmount, rate, cleanTenureVal, tenureUnit);
-  const perDayInterest = Math.round(((cleanAmount * rate) / 100 / 30) * 100) / 100;
   const endDate = calculateLienEndDate(todayISO(), cleanTenureVal, tenureUnit);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -77,7 +82,8 @@ export const ManageLienModal: React.FC<ManageLienModalProps> = ({
       cleanAmount,
       remarksInput,
       cleanTenureVal,
-      tenureUnit
+      tenureUnit,
+      rate
     );
     if (!res.ok) {
       notify(res.error || 'Could not update lien.', 'error');
@@ -93,37 +99,53 @@ export const ManageLienModal: React.FC<ManageLienModalProps> = ({
       title={`Manage ${label} Lien · ${account?.accountNumber ?? ''}`}
       subtitle={
         account
-          ? `Balance: ${formatINR(account.balance)} · Lien Interest Rate: ${rate}% per month`
+          ? `Balance: ${formatINR(account.balance)} · Default Settings Rate: ${db.settings.savingsLienInterestRate ?? 18}% / mo`
           : ''
       }
       size="sm"
     >
       {account && (
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          <div>
-            <label className="block font-medium text-[#172E47] mb-1">
-              Custom Lien Amount (INR) *
-            </label>
-            <input
-              type="number"
-              required
-              min={0}
-              max={account.balance}
-              step="0.01"
-              value={amountInput}
-              onChange={(e) => setAmountInput(e.target.value)}
-              placeholder="Enter lien amount (0 to release)"
-              className="w-full px-3 py-2.5 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47] tabular-nums"
-            />
-            {showAvailableAfterLien && (
-              <p className="text-[11px] text-[#5C6B7C] mt-1">
-                Available for withdrawal after lien:{' '}
-                <strong className="font-mono text-[#172E47]">
-                  {formatINR(Math.max(0, account.balance - cleanAmount), true)}
-                </strong>
-              </p>
-            )}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Custom Lien Amount (INR) *
+              </label>
+              <input
+                type="number"
+                required
+                min={0}
+                max={account.balance}
+                step="0.01"
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value)}
+                placeholder="Enter lien amount (0 to release)"
+                className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47] tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Lien Interest (% / mo) *
+              </label>
+              <input
+                type="number"
+                required
+                min={0}
+                step="0.1"
+                value={rateInput}
+                onChange={(e) => setRateInput(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47] tabular-nums"
+              />
+            </div>
           </div>
+          {showAvailableAfterLien && (
+            <p className="text-[11px] text-[#5C6B7C] -mt-2">
+              Available for withdrawal after lien:{' '}
+              <strong className="font-mono text-[#172E47]">
+                {formatINR(Math.max(0, account.balance - cleanAmount), true)}
+              </strong>
+            </p>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -150,6 +172,7 @@ export const ManageLienModal: React.FC<ManageLienModalProps> = ({
                 className="w-full px-3 py-2 text-xs border border-[#D8D1C0] rounded bg-white text-[#172E47]"
               >
                 <option value="Days">Daily (Day-wise)</option>
+                <option value="Weeks">Weekly</option>
                 <option value="Months">Monthly</option>
                 <option value="Years">Yearly</option>
               </select>
@@ -157,20 +180,34 @@ export const ManageLienModal: React.FC<ManageLienModalProps> = ({
           </div>
 
           <div className="p-3 bg-[#F8F6EF] border border-[#E2DAC6] rounded space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="grid grid-cols-3 gap-2 pb-1.5 border-b border-[#E2DAC6]">
+              <div>
+                <p className="text-[10px] text-[#5C6B7C]">Daily Interest</p>
+                <p className="font-mono font-semibold text-[#172E47] tabular-nums">
+                  {formatINR(dailyInterest, true)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-[#5C6B7C]">Weekly Interest</p>
+                <p className="font-mono font-semibold text-[#172E47] tabular-nums">
+                  {formatINR(weeklyInterest, true)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-[#5C6B7C]">Monthly Interest</p>
+                <p className="font-mono font-semibold text-[#172E47] tabular-nums">
+                  {formatINR(monthlyInterest, true)}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-between pt-0.5">
               <span className="text-[#5C6B7C]">
-                Lien Interest ({rate}% / mo · {formatLienTenure(cleanTenureVal, tenureUnit)})
+                Total ({rate}% / mo · {formatLienTenure(cleanTenureVal, tenureUnit)})
               </span>
               <span className="font-mono font-semibold text-[#8C6D2E] tabular-nums">
                 {formatINR(tenureInterest, true)}
               </span>
             </div>
-            {tenureUnit === 'Days' && (
-              <div className="flex items-center justify-between text-[11px] text-[#5C6B7C]">
-                <span>Per Day Interest ({(rate / 30).toFixed(2)}%/day)</span>
-                <span className="font-mono">{formatINR(perDayInterest, true)}/day</span>
-              </div>
-            )}
             <div className="flex items-center justify-between text-[11px] text-[#5C6B7C]">
               <span>Lien End / Due Date</span>
               <span className="font-mono text-[#172E47]">{formatDate(endDate)}</span>

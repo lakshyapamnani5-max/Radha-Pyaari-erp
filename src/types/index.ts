@@ -175,7 +175,7 @@ export interface SavingsInterestCreditRecord {
   transactionRef: string;
 }
 
-export type LienTenureUnit = 'Days' | 'Months' | 'Years';
+export type LienTenureUnit = 'Days' | 'Weeks' | 'Months' | 'Years';
 
 export interface LienPaymentRecord {
   id: string;

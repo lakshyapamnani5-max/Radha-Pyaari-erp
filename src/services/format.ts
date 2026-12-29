@@ -61,10 +61,11 @@ export function addDaysISO(startDate: string, days: number): string {
 export function calculateLienEndDate(
   startDate: string,
   tenureValue: number,
-  tenureUnit: 'Days' | 'Months' | 'Years'
+  tenureUnit: 'Days' | 'Weeks' | 'Months' | 'Years'
 ): string {
   const val = Math.max(1, Math.round(Number(tenureValue) || 1));
   if (tenureUnit === 'Days') return addDaysISO(startDate, val);
+  if (tenureUnit === 'Weeks') return addDaysISO(startDate, val * 7);
   if (tenureUnit === 'Years') return addMonthsISO(startDate, val * 12);
   return addMonthsISO(startDate, val);
 }
@@ -73,17 +74,23 @@ export function calculateLienTenureInterest(
   amount: number,
   monthlyRatePct: number,
   tenureValue: number = 1,
-  tenureUnit: 'Days' | 'Months' | 'Years' = 'Months'
+  tenureUnit: 'Days' | 'Weeks' | 'Months' | 'Years' = 'Months'
 ): number {
   const val = Math.max(1, Number(tenureValue) || 1);
   const monthsFactor =
-    tenureUnit === 'Days' ? val / 30 : tenureUnit === 'Years' ? val * 12 : val;
+    tenureUnit === 'Days'
+      ? val / 30
+      : tenureUnit === 'Weeks'
+      ? (val * 7) / 30
+      : tenureUnit === 'Years'
+      ? val * 12
+      : val;
   return Math.round(((amount * monthlyRatePct) / 100) * monthsFactor * 100) / 100;
 }
 
 export function formatLienTenure(
   tenureValue?: number,
-  tenureUnit?: 'Days' | 'Months' | 'Years'
+  tenureUnit?: 'Days' | 'Weeks' | 'Months' | 'Years'
 ): string {
   if (!tenureValue || !tenureUnit) return '';
   const unitLabel =

@@ -175,7 +175,7 @@ interface AppContextValue {
     date?: string
   ) => { ok: boolean; error?: string; txn?: TransactionRecord };
   updateSavingsStatus: (accountId: string, status: AccountStatus, remarks?: string) => void;
-  updateSavingsLien: (accountId: string, lienAmount: number, remarks?: string, tenureValue?: number, tenureUnit?: LienTenureUnit) => { ok: boolean; error?: string };
+  updateSavingsLien: (accountId: string, lienAmount: number, remarks?: string, tenureValue?: number, tenureUnit?: LienTenureUnit, interestRate?: number) => { ok: boolean; error?: string };
   recordSavingsLienPayment: (input: {
     accountId: string;
     principalPaid: number;
@@ -211,7 +211,7 @@ interface AppContextValue {
     date?: string
   ) => TransactionRecord | null;
   updateMDStatus: (mdId: string, status: AccountStatus) => void;
-  updateMDLien: (mdId: string, lienAmount: number, remarks?: string, tenureValue?: number, tenureUnit?: LienTenureUnit) => { ok: boolean; error?: string };
+  updateMDLien: (mdId: string, lienAmount: number, remarks?: string, tenureValue?: number, tenureUnit?: LienTenureUnit, interestRate?: number) => { ok: boolean; error?: string };
   recordMDLienPayment: (input: {
     mdId: string;
     principalPaid: number;
@@ -257,7 +257,7 @@ interface AppContextValue {
   ) => TransactionRecord | null;
   markRDInstallmentMissed: (rdId: string, installmentNumber: number) => void;
   deleteRDInstallment: (rdId: string, installmentNumber: number) => void;
-  updateRDLien: (rdId: string, lienAmount: number, remarks?: string, tenureValue?: number, tenureUnit?: LienTenureUnit) => { ok: boolean; error?: string };
+  updateRDLien: (rdId: string, lienAmount: number, remarks?: string, tenureValue?: number, tenureUnit?: LienTenureUnit, interestRate?: number) => { ok: boolean; error?: string };
   recordRDLienPayment: (input: {
     rdId: string;
     principalPaid: number;
@@ -1587,7 +1587,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       lienAmount: number,
       remarks?: string,
       tenureValue?: number,
-      tenureUnit?: LienTenureUnit
+      tenureUnit?: LienTenureUnit,
+      interestRate?: number
     ) => {
       const acc = dbRef.current.savingsAccounts.find((a) => a.id === accountId);
       if (!acc) return { ok: false, error: 'Savings account not found.' };
@@ -1601,7 +1602,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           error: `Lien amount cannot exceed account balance (₹${acc.balance.toLocaleString('en-IN')}).`,
         };
       }
-      const lienRate = dbRef.current.settings.savingsLienInterestRate ?? 18;
+      const lienRate =
+        interestRate !== undefined && Number.isFinite(Number(interestRate)) && Number(interestRate) >= 0
+          ? Number(interestRate)
+          : dbRef.current.settings.savingsLienInterestRate ?? 18;
       const cleanTenureVal = Math.max(1, Math.round(Number(tenureValue) || 1));
       const cleanTenureUnit: LienTenureUnit = tenureUnit || 'Months';
       const startISO = todayISO();
@@ -2027,7 +2031,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       lienAmount: number,
       remarks?: string,
       tenureValue?: number,
-      tenureUnit?: LienTenureUnit
+      tenureUnit?: LienTenureUnit,
+      interestRate?: number
     ) => {
       const acc = dbRef.current.mdAccounts.find((a) => a.id === mdId);
       if (!acc) return { ok: false, error: 'MD account not found.' };
@@ -2039,7 +2044,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           error: `Lien amount cannot exceed total collected (₹${acc.totalCollected.toLocaleString('en-IN')}).`,
         };
       }
-      const lienRate = dbRef.current.settings.savingsLienInterestRate ?? 18;
+      const lienRate =
+        interestRate !== undefined && Number.isFinite(Number(interestRate)) && Number(interestRate) >= 0
+          ? Number(interestRate)
+          : dbRef.current.settings.savingsLienInterestRate ?? 18;
       const cleanTenureVal = Math.max(1, Math.round(Number(tenureValue) || 1));
       const cleanTenureUnit: LienTenureUnit = tenureUnit || 'Months';
       const startISO = todayISO();
@@ -2643,7 +2651,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       lienAmount: number,
       remarks?: string,
       tenureValue?: number,
-      tenureUnit?: LienTenureUnit
+      tenureUnit?: LienTenureUnit,
+      interestRate?: number
     ) => {
       const acc = dbRef.current.rdAccounts.find((r) => r.id === rdId);
       if (!acc) return { ok: false, error: 'RD account not found.' };
@@ -2655,7 +2664,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           error: `Lien amount cannot exceed total deposited (₹${acc.totalDeposited.toLocaleString('en-IN')}).`,
         };
       }
-      const lienRate = dbRef.current.settings.savingsLienInterestRate ?? 18;
+      const lienRate =
+        interestRate !== undefined && Number.isFinite(Number(interestRate)) && Number(interestRate) >= 0
+          ? Number(interestRate)
+          : dbRef.current.settings.savingsLienInterestRate ?? 18;
       const cleanTenureVal = Math.max(1, Math.round(Number(tenureValue) || 1));
       const cleanTenureUnit: LienTenureUnit = tenureUnit || 'Months';
       const startISO = todayISO();
