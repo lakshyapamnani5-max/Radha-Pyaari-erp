@@ -11,6 +11,7 @@ import {
   FDAccount,
   InterestPayoutType,
   LienPaymentRecord,
+  LienTenureUnit,
   LoanFrequency,
   LoanTenureUnit,
   MDAccount,
@@ -46,7 +47,7 @@ import {
   saveDatabase,
   saveSession,
 } from '../services/storage';
-import { addMonthsISO, todayISO } from '../services/format';
+import { addMonthsISO, calculateLienEndDate, formatLienTenure, todayISO } from '../services/format';
 import { computeMonthlyClosingMap } from '../services/savingsInterest';
 import {
   onAuthStateChanged,
@@ -174,7 +175,7 @@ interface AppContextValue {
     date?: string
   ) => { ok: boolean; error?: string; txn?: TransactionRecord };
   updateSavingsStatus: (accountId: string, status: AccountStatus, remarks?: string) => void;
-  updateSavingsLien: (accountId: string, lienAmount: number, remarks?: string) => { ok: boolean; error?: string };
+  updateSavingsLien: (accountId: string, lienAmount: number, remarks?: string, tenureValue?: number, tenureUnit?: LienTenureUnit) => { ok: boolean; error?: string };
   recordSavingsLienPayment: (input: {
     accountId: string;
     principalPaid: number;
@@ -210,7 +211,7 @@ interface AppContextValue {
     date?: string
   ) => TransactionRecord | null;
   updateMDStatus: (mdId: string, status: AccountStatus) => void;
-  updateMDLien: (mdId: string, lienAmount: number, remarks?: string) => { ok: boolean; error?: string };
+  updateMDLien: (mdId: string, lienAmount: number, remarks?: string, tenureValue?: number, tenureUnit?: LienTenureUnit) => { ok: boolean; error?: string };
   recordMDLienPayment: (input: {
     mdId: string;
     principalPaid: number;
@@ -256,7 +257,7 @@ interface AppContextValue {
   ) => TransactionRecord | null;
   markRDInstallmentMissed: (rdId: string, installmentNumber: number) => void;
   deleteRDInstallment: (rdId: string, installmentNumber: number) => void;
-  updateRDLien: (rdId: string, lienAmount: number, remarks?: string) => { ok: boolean; error?: string };
+  updateRDLien: (rdId: string, lienAmount: number, remarks?: string, tenureValue?: number, tenureUnit?: LienTenureUnit) => { ok: boolean; error?: string };
   recordRDLienPayment: (input: {
     rdId: string;
     principalPaid: number;
@@ -1581,7 +1582,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const updateSavingsLien = useCallback(
-    (accountId: string, lienAmount: number, remarks?: string) => {
+    (
+      accountId: string,
+      lienAmount: number,
+      remarks?: string,
+      tenureValue?: number,
+      tenureUnit?: LienTenureUnit
+    ) => {
       const acc = dbRef.current.savingsAccounts.find((a) => a.id === accountId);
       if (!acc) return { ok: false, error: 'Savings account not found.' };
       const cleanAmount = Math.round((Number(lienAmount) || 0) * 100) / 100;
@@ -1595,6 +1602,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
       const lienRate = dbRef.current.settings.savingsLienInterestRate ?? 18;
+      const cleanTenureVal = Math.max(1, Math.round(Number(tenureValue) || 1));
+      const cleanTenureUnit: LienTenureUnit = tenureUnit || 'Months';
+      const startISO = todayISO();
+      const endISO = calculateLienEndDate(startISO, cleanTenureVal, cleanTenureUnit);
       commitDb((prev) => ({
         ...prev,
         savingsAccounts: prev.savingsAccounts.map((a) =>
@@ -1606,7 +1617,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 lienPaidAmount: 0,
                 lienInterestPaid: 0,
                 lienInterestRate: cleanAmount > 0 ? lienRate : undefined,
-                lienDate: cleanAmount > 0 ? todayISO() : undefined,
+                lienTenureValue: cleanAmount > 0 ? cleanTenureVal : undefined,
+                lienTenureUnit: cleanAmount > 0 ? cleanTenureUnit : undefined,
+                lienDate: cleanAmount > 0 ? startISO : undefined,
+                lienEndDate: cleanAmount > 0 ? endISO : undefined,
                 lienRemarks: cleanAmount > 0 ? remarks?.trim() || undefined : undefined,
                 lienPayments: cleanAmount > 0 ? [] : a.lienPayments,
               }
@@ -1615,7 +1629,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       notify(
         cleanAmount > 0
-          ? `Lien of ₹${cleanAmount.toLocaleString('en-IN')} placed at ${lienRate}% per month.`
+          ? `Lien of ₹${cleanAmount.toLocaleString('en-IN')} placed at ${lienRate}%/mo for ${formatLienTenure(cleanTenureVal, cleanTenureUnit)}.`
           : 'Savings lien released.'
       );
       return { ok: true };
@@ -2008,7 +2022,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const updateMDLien = useCallback(
-    (mdId: string, lienAmount: number, remarks?: string) => {
+    (
+      mdId: string,
+      lienAmount: number,
+      remarks?: string,
+      tenureValue?: number,
+      tenureUnit?: LienTenureUnit
+    ) => {
       const acc = dbRef.current.mdAccounts.find((a) => a.id === mdId);
       if (!acc) return { ok: false, error: 'MD account not found.' };
       const cleanAmount = Math.round((Number(lienAmount) || 0) * 100) / 100;
@@ -2020,6 +2040,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
       const lienRate = dbRef.current.settings.savingsLienInterestRate ?? 18;
+      const cleanTenureVal = Math.max(1, Math.round(Number(tenureValue) || 1));
+      const cleanTenureUnit: LienTenureUnit = tenureUnit || 'Months';
+      const startISO = todayISO();
+      const endISO = calculateLienEndDate(startISO, cleanTenureVal, cleanTenureUnit);
       commitDb((prev) => ({
         ...prev,
         mdAccounts: prev.mdAccounts.map((a) =>
@@ -2031,7 +2055,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 lienPaidAmount: 0,
                 lienInterestPaid: 0,
                 lienInterestRate: cleanAmount > 0 ? lienRate : undefined,
-                lienDate: cleanAmount > 0 ? todayISO() : undefined,
+                lienTenureValue: cleanAmount > 0 ? cleanTenureVal : undefined,
+                lienTenureUnit: cleanAmount > 0 ? cleanTenureUnit : undefined,
+                lienDate: cleanAmount > 0 ? startISO : undefined,
+                lienEndDate: cleanAmount > 0 ? endISO : undefined,
                 lienRemarks: cleanAmount > 0 ? remarks?.trim() || undefined : undefined,
                 lienPayments: cleanAmount > 0 ? [] : a.lienPayments,
               }
@@ -2040,7 +2067,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       notify(
         cleanAmount > 0
-          ? `MD Lien of ₹${cleanAmount.toLocaleString('en-IN')} placed at ${lienRate}% per month.`
+          ? `MD Lien of ₹${cleanAmount.toLocaleString('en-IN')} placed at ${lienRate}%/mo for ${formatLienTenure(cleanTenureVal, cleanTenureUnit)}.`
           : 'MD lien released.'
       );
       return { ok: true };
@@ -2611,7 +2638,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const updateRDLien = useCallback(
-    (rdId: string, lienAmount: number, remarks?: string) => {
+    (
+      rdId: string,
+      lienAmount: number,
+      remarks?: string,
+      tenureValue?: number,
+      tenureUnit?: LienTenureUnit
+    ) => {
       const acc = dbRef.current.rdAccounts.find((r) => r.id === rdId);
       if (!acc) return { ok: false, error: 'RD account not found.' };
       const cleanAmount = Math.round((Number(lienAmount) || 0) * 100) / 100;
@@ -2623,6 +2656,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
       const lienRate = dbRef.current.settings.savingsLienInterestRate ?? 18;
+      const cleanTenureVal = Math.max(1, Math.round(Number(tenureValue) || 1));
+      const cleanTenureUnit: LienTenureUnit = tenureUnit || 'Months';
+      const startISO = todayISO();
+      const endISO = calculateLienEndDate(startISO, cleanTenureVal, cleanTenureUnit);
       commitDb((prev) => ({
         ...prev,
         rdAccounts: prev.rdAccounts.map((a) =>
@@ -2634,7 +2671,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 lienPaidAmount: 0,
                 lienInterestPaid: 0,
                 lienInterestRate: cleanAmount > 0 ? lienRate : undefined,
-                lienDate: cleanAmount > 0 ? todayISO() : undefined,
+                lienTenureValue: cleanAmount > 0 ? cleanTenureVal : undefined,
+                lienTenureUnit: cleanAmount > 0 ? cleanTenureUnit : undefined,
+                lienDate: cleanAmount > 0 ? startISO : undefined,
+                lienEndDate: cleanAmount > 0 ? endISO : undefined,
                 lienRemarks: cleanAmount > 0 ? remarks?.trim() || undefined : undefined,
                 lienPayments: cleanAmount > 0 ? [] : a.lienPayments,
               }
@@ -2643,7 +2683,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
       notify(
         cleanAmount > 0
-          ? `RD Lien of ₹${cleanAmount.toLocaleString('en-IN')} placed at ${lienRate}% per month.`
+          ? `RD Lien of ₹${cleanAmount.toLocaleString('en-IN')} placed at ${lienRate}%/mo for ${formatLienTenure(cleanTenureVal, cleanTenureUnit)}.`
           : 'RD lien released.'
       );
       return { ok: true };

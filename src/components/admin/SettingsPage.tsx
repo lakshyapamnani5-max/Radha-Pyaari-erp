@@ -190,7 +190,7 @@ export const SettingsPage: React.FC = () => {
             </div>
             <div>
               <label className="block font-medium text-[#172E47] mb-1">
-                Savings Lien (%/mo)
+                Lien Percentage (% / mo)
               </label>
               <input
                 type="number"
@@ -202,6 +202,9 @@ export const SettingsPage: React.FC = () => {
                 }
                 className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
               />
+              <p className="text-[10px] text-[#5C6B7C] mt-0.5">
+                Applied to SB, MD &amp; RD liens (pro-rated daily/monthly/yearly).
+              </p>
             </div>
             <div>
               <label className="block font-medium text-[#172E47] mb-1">MD Rate (% p.a.)</label>

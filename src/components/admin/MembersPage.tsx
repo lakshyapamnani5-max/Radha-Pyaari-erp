@@ -27,6 +27,7 @@ import {
   formatAddress,
   formatDate,
   formatINR,
+  formatLienTenure,
   maskAadhaar,
   maskPAN,
 } from '../../services/format';
@@ -904,8 +905,12 @@ export const MembersPage: React.FC<MembersPageProps> = ({
                                 {a.accountNumber}
                               </span>
                               <span className="text-[11px] text-[#8C6D2E] font-medium">
-                                Rate: {a.lienInterestRate ?? 18}% / month
+                                Rate: {a.lienInterestRate ?? 18}% / mo
+                                {a.lienTenureValue && a.lienTenureUnit
+                                  ? ` · ${formatLienTenure(a.lienTenureValue, a.lienTenureUnit)}`
+                                  : ''}
                                 {a.lienDate ? ` · Since ${formatDate(a.lienDate)}` : ''}
+                                {a.lienEndDate ? ` · Due ${formatDate(a.lienEndDate)}` : ''}
                               </span>
                             </div>
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">

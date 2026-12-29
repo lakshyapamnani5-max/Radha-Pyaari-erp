@@ -51,6 +51,48 @@ export function addMonthsISO(startDate: string, months: number): string {
   return d.toISOString().split('T')[0];
 }
 
+export function addDaysISO(startDate: string, days: number): string {
+  const d = new Date(startDate);
+  if (Number.isNaN(d.getTime())) return startDate;
+  d.setDate(d.getDate() + days);
+  return d.toISOString().split('T')[0];
+}
+
+export function calculateLienEndDate(
+  startDate: string,
+  tenureValue: number,
+  tenureUnit: 'Days' | 'Months' | 'Years'
+): string {
+  const val = Math.max(1, Math.round(Number(tenureValue) || 1));
+  if (tenureUnit === 'Days') return addDaysISO(startDate, val);
+  if (tenureUnit === 'Years') return addMonthsISO(startDate, val * 12);
+  return addMonthsISO(startDate, val);
+}
+
+export function calculateLienTenureInterest(
+  amount: number,
+  monthlyRatePct: number,
+  tenureValue: number = 1,
+  tenureUnit: 'Days' | 'Months' | 'Years' = 'Months'
+): number {
+  const val = Math.max(1, Number(tenureValue) || 1);
+  const monthsFactor =
+    tenureUnit === 'Days' ? val / 30 : tenureUnit === 'Years' ? val * 12 : val;
+  return Math.round(((amount * monthlyRatePct) / 100) * monthsFactor * 100) / 100;
+}
+
+export function formatLienTenure(
+  tenureValue?: number,
+  tenureUnit?: 'Days' | 'Months' | 'Years'
+): string {
+  if (!tenureValue || !tenureUnit) return '';
+  const unitLabel =
+    tenureValue === 1
+      ? tenureUnit.slice(0, -1)
+      : tenureUnit;
+  return `${tenureValue} ${unitLabel}`;
+}
+
 export function maskAadhaar(aadhaar: string): string {
   const clean = aadhaar.replace(/\D/g, '');
   if (clean.length < 4) return 'XXXX XXXX XXXX';

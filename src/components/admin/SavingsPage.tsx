@@ -20,6 +20,7 @@ import { SavingsRegisterModal } from '../common/SavingsRegisterModal';
 import { AccountStatus, PaymentMode, SavingsAccount, UserRole } from '../../types';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import {
+  calculateLienTenureInterest,
   exportToCSV,
   formatAddress,
   formatDate,
@@ -32,6 +33,7 @@ import {
 import { nextAccountNumber } from '../../services/storage';
 import { MemberAvatar, StatusText } from '../common/StatusText';
 import { Modal } from '../common/Modal';
+import { ManageLienModal } from '../common/LienModals';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 import { EmptyState } from '../common/EmptyState';
 
@@ -97,8 +99,6 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
   const [passbookAcc, setPassbookAcc] = useState<SavingsAccount | null>(null);
   const [registerAcc, setRegisterAcc] = useState<SavingsAccount | null>(null);
   const [lienAcc, setLienAcc] = useState<SavingsAccount | null>(null);
-  const [lienAmountInput, setLienAmountInput] = useState('');
-  const [lienRemarksInput, setLienRemarksInput] = useState('');
   const [lienPayAcc, setLienPayAcc] = useState<SavingsAccount | null>(null);
   const [lienPayPrincipal, setLienPayPrincipal] = useState('');
   const [lienPayInterest, setLienPayInterest] = useState('');
@@ -107,14 +107,17 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
 
   const openLienModal = (acc: SavingsAccount) => {
     setLienAcc(acc);
-    setLienAmountInput(String(acc.lienRemaining ?? acc.lienAmount ?? 0));
-    setLienRemarksInput(acc.lienRemarks ?? '');
   };
 
   const openLienPayModal = (acc: SavingsAccount) => {
     const remaining = acc.lienRemaining ?? acc.lienAmount ?? 0;
     const rate = acc.lienInterestRate ?? db.settings.savingsLienInterestRate ?? 18;
-    const suggestedInterest = Math.round(((remaining * rate) / 100) * 100) / 100;
+    const suggestedInterest = calculateLienTenureInterest(
+      remaining,
+      rate,
+      acc.lienTenureValue ?? 1,
+      acc.lienTenureUnit ?? 'Months'
+    );
     setLienPayAcc(acc);
     setLienPayPrincipal(String(remaining));
     setLienPayInterest(String(suggestedInterest));
@@ -161,17 +164,6 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
       });
     }
     setLienPayAcc(null);
-  };
-
-  const handleLienSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!lienAcc) return;
-    const res = updateSavingsLien(lienAcc.id, Number(lienAmountInput) || 0, lienRemarksInput);
-    if (!res.ok) {
-      notify(res.error || 'Could not update lien.', 'error');
-      return;
-    }
-    setLienAcc(null);
   };
 
   const selectedMember = db.members.find((m) => m.id === selectedMemberId);
@@ -561,100 +553,29 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
         </Modal>
 
         {/* Savings Lien Modal */}
-      <Modal
-        open={!!lienAcc}
-        onClose={() => setLienAcc(null)}
-        title={`Manage Savings Lien · ${lienAcc?.accountNumber ?? ''}`}
-        subtitle={
+      <ManageLienModal
+        account={
           lienAcc
-            ? `Balance: ${formatINR(lienAcc.balance)} · Lien Interest Rate: ${
-                db.settings.savingsLienInterestRate ?? 18
-              }% per month`
-            : ''
+            ? {
+                id: lienAcc.id,
+                accountNumber: lienAcc.accountNumber,
+                balance: lienAcc.balance,
+                lienAmount: lienAcc.lienAmount,
+                lienRemaining: lienAcc.lienRemaining,
+                lienPaidAmount: lienAcc.lienPaidAmount,
+                lienInterestRate: lienAcc.lienInterestRate,
+                lienTenureValue: lienAcc.lienTenureValue,
+                lienTenureUnit: lienAcc.lienTenureUnit,
+                lienEndDate: lienAcc.lienEndDate,
+                lienRemarks: lienAcc.lienRemarks,
+              }
+            : null
         }
-        size="sm"
-      >
-        {lienAcc && (
-          <form onSubmit={handleLienSubmit} className="space-y-4 text-xs">
-            <div>
-              <label className="block font-medium text-[#172E47] mb-1">
-                Custom Lien Amount (INR) *
-              </label>
-              <input
-                type="number"
-                required
-                min={0}
-                max={lienAcc.balance}
-                step="0.01"
-                value={lienAmountInput}
-                onChange={(e) => setLienAmountInput(e.target.value)}
-                placeholder="Enter lien amount (0 to release)"
-                className="w-full px-3 py-2.5 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47] tabular-nums"
-              />
-              <p className="text-[11px] text-[#5C6B7C] mt-1">
-                Available for withdrawal after lien:{' '}
-                <strong className="font-mono text-[#172E47]">
-                  {formatINR(Math.max(0, lienAcc.balance - (Number(lienAmountInput) || 0)), true)}
-                </strong>
-              </p>
-            </div>
-
-            <div className="p-3 bg-[#F8F6EF] border border-[#E2DAC6] rounded flex items-center justify-between">
-              <span className="text-[#5C6B7C]">
-                Monthly Lien Interest ({db.settings.savingsLienInterestRate ?? 18}% / mo)
-              </span>
-              <span className="font-mono font-semibold text-[#8C6D2E] tabular-nums">
-                {formatINR(
-                  ((Number(lienAmountInput) || 0) *
-                    (db.settings.savingsLienInterestRate ?? 18)) /
-                    100,
-                  true
-                )}
-                /mo
-              </span>
-            </div>
-
-            <div>
-              <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
-              <input
-                type="text"
-                value={lienRemarksInput}
-                onChange={(e) => setLienRemarksInput(e.target.value)}
-                placeholder="e.g. Lien against advance / security hold"
-                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#EFECE4]">
-              {(lienAcc.lienAmount ?? 0) > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    updateSavingsLien(lienAcc.id, 0);
-                    setLienAcc(null);
-                  }}
-                  className="mr-auto px-3 py-2 text-[#991B1B] border border-[#DC2626]/40 hover:bg-[#FEF2F2] rounded"
-                >
-                  Release Lien
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setLienAcc(null)}
-                className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47]"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-[#172E47] hover:bg-[#1E3A5A] text-white font-medium rounded"
-              >
-                Save Lien
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
+        onClose={() => setLienAcc(null)}
+        onSave={updateSavingsLien}
+        label="Savings"
+        showAvailableAfterLien
+      />
 
       {/* Collect Lien Payment Modal */}
       <Modal
@@ -1162,100 +1083,29 @@ export const SavingsPage: React.FC<SavingsPageProps> = ({
       </Modal>
 
       {/* Savings Lien Modal */}
-      <Modal
-        open={!!lienAcc}
-        onClose={() => setLienAcc(null)}
-        title={`Manage Savings Lien · ${lienAcc?.accountNumber ?? ''}`}
-        subtitle={
+      <ManageLienModal
+        account={
           lienAcc
-            ? `Balance: ${formatINR(lienAcc.balance)} · Lien Interest Rate: ${
-                db.settings.savingsLienInterestRate ?? 18
-              }% per month`
-            : ''
+            ? {
+                id: lienAcc.id,
+                accountNumber: lienAcc.accountNumber,
+                balance: lienAcc.balance,
+                lienAmount: lienAcc.lienAmount,
+                lienRemaining: lienAcc.lienRemaining,
+                lienPaidAmount: lienAcc.lienPaidAmount,
+                lienInterestRate: lienAcc.lienInterestRate,
+                lienTenureValue: lienAcc.lienTenureValue,
+                lienTenureUnit: lienAcc.lienTenureUnit,
+                lienEndDate: lienAcc.lienEndDate,
+                lienRemarks: lienAcc.lienRemarks,
+              }
+            : null
         }
-        size="sm"
-      >
-        {lienAcc && (
-          <form onSubmit={handleLienSubmit} className="space-y-4 text-xs">
-            <div>
-              <label className="block font-medium text-[#172E47] mb-1">
-                Custom Lien Amount (INR) *
-              </label>
-              <input
-                type="number"
-                required
-                min={0}
-                max={lienAcc.balance}
-                step="0.01"
-                value={lienAmountInput}
-                onChange={(e) => setLienAmountInput(e.target.value)}
-                placeholder="Enter lien amount (0 to release)"
-                className="w-full px-3 py-2.5 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47] tabular-nums"
-              />
-              <p className="text-[11px] text-[#5C6B7C] mt-1">
-                Available for withdrawal after lien:{' '}
-                <strong className="font-mono text-[#172E47]">
-                  {formatINR(Math.max(0, lienAcc.balance - (Number(lienAmountInput) || 0)), true)}
-                </strong>
-              </p>
-            </div>
-
-            <div className="p-3 bg-[#F8F6EF] border border-[#E2DAC6] rounded flex items-center justify-between">
-              <span className="text-[#5C6B7C]">
-                Monthly Lien Interest ({db.settings.savingsLienInterestRate ?? 18}% / mo)
-              </span>
-              <span className="font-mono font-semibold text-[#8C6D2E] tabular-nums">
-                {formatINR(
-                  ((Number(lienAmountInput) || 0) *
-                    (db.settings.savingsLienInterestRate ?? 18)) /
-                    100,
-                  true
-                )}
-                /mo
-              </span>
-            </div>
-
-            <div>
-              <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
-              <input
-                type="text"
-                value={lienRemarksInput}
-                onChange={(e) => setLienRemarksInput(e.target.value)}
-                placeholder="e.g. Lien against advance / security hold"
-                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#EFECE4]">
-              {(lienAcc.lienAmount ?? 0) > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    updateSavingsLien(lienAcc.id, 0);
-                    setLienAcc(null);
-                  }}
-                  className="mr-auto px-3 py-2 text-[#991B1B] border border-[#DC2626]/40 hover:bg-[#FEF2F2] rounded"
-                >
-                  Release Lien
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setLienAcc(null)}
-                className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47]"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-[#172E47] hover:bg-[#1E3A5A] text-white font-medium rounded"
-              >
-                Save Lien
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
+        onClose={() => setLienAcc(null)}
+        onSave={updateSavingsLien}
+        label="Savings"
+        showAvailableAfterLien
+      />
 
       {/* Collect Lien Payment Modal */}
       <Modal

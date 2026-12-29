@@ -175,6 +175,8 @@ export interface SavingsInterestCreditRecord {
   transactionRef: string;
 }
 
+export type LienTenureUnit = 'Days' | 'Months' | 'Years';
+
 export interface LienPaymentRecord {
   id: string;
   dateTime: string;
@@ -200,6 +202,9 @@ export interface SavingsAccount {
   lienPaidAmount?: number;
   lienInterestPaid?: number;
   lienInterestRate?: number; // % per month
+  lienTenureValue?: number;
+  lienTenureUnit?: LienTenureUnit;
+  lienEndDate?: string;
   lienDate?: string;
   lienRemarks?: string;
   lienPayments?: LienPaymentRecord[];
@@ -233,6 +238,9 @@ export interface MDAccount {
   lienPaidAmount?: number;
   lienInterestPaid?: number;
   lienInterestRate?: number; // % per month
+  lienTenureValue?: number;
+  lienTenureUnit?: LienTenureUnit;
+  lienEndDate?: string;
   lienDate?: string;
   lienRemarks?: string;
   lienPayments?: LienPaymentRecord[];
@@ -295,6 +303,9 @@ export interface RDAccount {
   lienPaidAmount?: number;
   lienInterestPaid?: number;
   lienInterestRate?: number; // % per month
+  lienTenureValue?: number;
+  lienTenureUnit?: LienTenureUnit;
+  lienEndDate?: string;
   lienDate?: string;
   lienRemarks?: string;
   lienPayments?: LienPaymentRecord[];

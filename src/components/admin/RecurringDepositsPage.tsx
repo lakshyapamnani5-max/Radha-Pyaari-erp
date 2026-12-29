@@ -587,10 +587,13 @@ export const RecurringDepositsPage: React.FC = () => {
           lienRemaining: lienRD.lienRemaining,
           lienPaidAmount: lienRD.lienPaidAmount,
           lienInterestRate: lienRD.lienInterestRate,
+          lienTenureValue: lienRD.lienTenureValue,
+          lienTenureUnit: lienRD.lienTenureUnit,
+          lienEndDate: lienRD.lienEndDate,
           lienRemarks: lienRD.lienRemarks,
         } : null}
         label="RD"
-        onSave={(accountId, amount, remarks) => updateRDLien(accountId, amount, remarks)}
+        onSave={updateRDLien}
       />
 
       <CollectLienPaymentModal
@@ -603,6 +606,9 @@ export const RecurringDepositsPage: React.FC = () => {
           lienRemaining: lienPayRD.lienRemaining,
           lienPaidAmount: lienPayRD.lienPaidAmount,
           lienInterestRate: lienPayRD.lienInterestRate,
+          lienTenureValue: lienPayRD.lienTenureValue,
+          lienTenureUnit: lienPayRD.lienTenureUnit,
+          lienEndDate: lienPayRD.lienEndDate,
           lienRemarks: lienPayRD.lienRemarks,
         } : null}
         label="RD"

@@ -644,6 +644,9 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
                 lienRemaining: lienMD.lienRemaining,
                 lienPaidAmount: lienMD.lienPaidAmount,
                 lienInterestRate: lienMD.lienInterestRate,
+                lienTenureValue: lienMD.lienTenureValue,
+                lienTenureUnit: lienMD.lienTenureUnit,
+                lienEndDate: lienMD.lienEndDate,
                 lienRemarks: lienMD.lienRemarks,
               }
             : null
@@ -664,6 +667,9 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
                 lienRemaining: lienPayMD.lienRemaining,
                 lienPaidAmount: lienPayMD.lienPaidAmount,
                 lienInterestRate: lienPayMD.lienInterestRate,
+                lienTenureValue: lienPayMD.lienTenureValue,
+                lienTenureUnit: lienPayMD.lienTenureUnit,
+                lienEndDate: lienPayMD.lienEndDate,
                 lienRemarks: lienPayMD.lienRemarks,
               }
             : null
