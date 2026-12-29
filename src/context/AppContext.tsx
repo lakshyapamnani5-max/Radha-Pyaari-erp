@@ -3352,7 +3352,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status: TransactionStatus.Completed,
         processedBy: session?.name ?? 'Admin',
         processedById: session?.userId ?? 'ADMIN',
-        commissionEarned: computeStaffCommission(amt),
+        commissionEarned: 0,
         remarks:
           input.remarks?.trim() ||
           `Personal Loan EMI collected (Remaining: ₹${newRemaining.toLocaleString('en-IN')})`,

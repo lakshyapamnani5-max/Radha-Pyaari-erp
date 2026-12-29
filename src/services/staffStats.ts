@@ -1,4 +1,4 @@
-import { AppDatabase, StaffMember, TransactionRecord, TransactionStatus } from '../types';
+import { AppDatabase, StaffMember, TransactionRecord, TransactionStatus, TransactionType } from '../types';
 import { todayISO } from './format';
 
 export interface OpenedAccountRow {
@@ -97,6 +97,9 @@ export function computeStaffMetrics(db: AppDatabase, staff: StaffMember): StaffM
     .reduce((sum, t) => sum + t.amount, 0);
 
   const collectionCommission = completedCredits.reduce((sum, t) => {
+    if (t.accountType === 'LN' || t.type === TransactionType.LoanEMICollection) {
+      return sum;
+    }
     const c =
       t.commissionEarned !== undefined
         ? t.commissionEarned

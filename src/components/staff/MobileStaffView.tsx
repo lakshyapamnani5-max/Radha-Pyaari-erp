@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { AccountStatus, Member, PaymentMode, TransactionStatus } from '../../types';
+import { AccountStatus, Member, PaymentMode, TransactionStatus, TransactionType } from '../../types';
 import { formatDate, formatINR, todayISO } from '../../services/format';
 import { computeStaffMetrics } from '../../services/staffStats';
 import { MemberAvatar, StatusText } from '../common/StatusText';
@@ -92,6 +92,9 @@ export const MobileStaffView: React.FC = () => {
       .reduce((s, t) => s + (Number(t.amount) || 0), 0);
     const rate = staffRecord?.commissionRate ?? 0;
     const commission = todayCredits.reduce((s, t) => {
+      if (t.accountType === 'LN' || t.type === TransactionType.LoanEMICollection) {
+        return s;
+      }
       const c =
         t.commissionEarned !== undefined
           ? t.commissionEarned
@@ -146,6 +149,9 @@ export const MobileStaffView: React.FC = () => {
       .reduce((s, t) => s + (Number(t.amount) || 0), 0);
     const rate = staffRecord?.commissionRate ?? 0;
     const commission = dayCredits.reduce((s, t) => {
+      if (t.accountType === 'LN' || t.type === TransactionType.LoanEMICollection) {
+        return s;
+      }
       const c =
         t.commissionEarned !== undefined
           ? t.commissionEarned
