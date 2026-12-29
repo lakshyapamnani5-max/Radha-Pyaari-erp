@@ -880,12 +880,12 @@ export const MembersPage: React.FC<MembersPageProps> = ({
                   </div>
                 </div>
 
-                {memberAccounts.sb.some(
+                {[...memberAccounts.sb, ...memberAccounts.md, ...memberAccounts.rd].some(
                   (a) => (a.lienAmount ?? 0) > 0 || (a.lienPayments?.length ?? 0) > 0
                 ) && (
                   <div className="mt-4 space-y-2">
-                    <h5 className="font-semibold text-[#172E47]">Savings Lien Details</h5>
-                    {memberAccounts.sb
+                    <h5 className="font-semibold text-[#172E47]">Account Lien Details (SB / MD / RD)</h5>
+                    {[...memberAccounts.sb, ...memberAccounts.md, ...memberAccounts.rd]
                       .filter(
                         (a) => (a.lienAmount ?? 0) > 0 || (a.lienPayments?.length ?? 0) > 0
                       )

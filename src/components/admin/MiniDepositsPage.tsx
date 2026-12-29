@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Coins, Printer, History, Search, Trash2 } from 'lucide-react';
+import { Plus, Coins, Printer, History, Search, Trash2, Shield, IndianRupee } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { AccountStatus, DepositFrequency, MDAccount, PaymentMode, UserRole } from '../../types';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
+import { CollectLienPaymentModal, ManageLienModal } from '../common/LienModals';
 import {
   exportToCSV,
   formatDate,
@@ -23,7 +24,7 @@ interface MiniDepositsPageProps {
 }
 
 export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onModeChange }) => {
-  const { session, openMDAccount, recordMDCollection, updateMDStatus, deleteMDAccount, notify } = useApp();
+  const { session, openMDAccount, recordMDCollection, updateMDStatus, updateMDLien, recordMDLienPayment, deleteMDAccount, notify } = useApp();
   const db = useScopedDb();
 
   const [query, setQuery] = useState('');
@@ -48,6 +49,8 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
   const [collectRemarks, setCollectRemarks] = useState('');
   const [collectPaymentMode, setCollectPaymentMode] = useState<PaymentMode>('Cash');
   const [historyMD, setHistoryMD] = useState<MDAccount | null>(null);
+  const [lienMD, setLienMD] = useState<MDAccount | null>(null);
+  const [lienPayMD, setLienPayMD] = useState<MDAccount | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<MDAccount | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
 
@@ -419,7 +422,14 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
                         <StatusText status={md.status} />
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-semibold text-[#172E47] tabular-nums">
-                        {formatINR(md.totalCollected)}
+                        <div>{formatINR(md.totalCollected)}</div>
+                        {(md.lienRemaining ?? md.lienAmount ?? 0) > 0 && (
+                          <div className="text-[10.5px] font-normal text-[#991B1B]">
+                            Lien: {formatINR(md.lienRemaining ?? md.lienAmount ?? 0)} left
+                            {(md.lienPaidAmount ?? 0) > 0 ? ` (of ${formatINR(md.lienAmount ?? 0)})` : ''} ·{' '}
+                            {md.lienInterestRate ?? db.settings.savingsLienInterestRate ?? 18}%/mo
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
@@ -436,6 +446,26 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
                             <Coins className="w-3 h-3" />
                             Collect
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setLienMD(md)}
+                            title="Manage MD Lien"
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#172E47] hover:bg-[#F8F6EF] rounded"
+                          >
+                            <Shield className="w-3 h-3 text-[#B99A55]" />
+                            Lien
+                          </button>
+                          {(md.lienRemaining ?? md.lienAmount ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setLienPayMD(md)}
+                              title="Pay MD Lien"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#166534] bg-[#F0FDF4] hover:bg-[#DCFCE7] rounded"
+                            >
+                              <IndianRupee className="w-3 h-3" />
+                              Pay Lien
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setHistoryMD(md)}
@@ -601,6 +631,48 @@ export const MiniDepositsPage: React.FC<MiniDepositsPageProps> = ({ mode, onMode
         title="Delete MD Account?"
         description={`This will permanently delete MD Account ${confirmDelete?.accountNumber ?? ''}. Enter your Admin password to confirm.`}
         confirmLabel="Delete MD Account"
+      />
+
+      <ManageLienModal
+        account={
+          lienMD
+            ? {
+                id: lienMD.id,
+                accountNumber: lienMD.accountNumber,
+                balance: lienMD.totalCollected,
+                lienAmount: lienMD.lienAmount,
+                lienRemaining: lienMD.lienRemaining,
+                lienPaidAmount: lienMD.lienPaidAmount,
+                lienInterestRate: lienMD.lienInterestRate,
+                lienRemarks: lienMD.lienRemarks,
+              }
+            : null
+        }
+        onClose={() => setLienMD(null)}
+        onSave={updateMDLien}
+        label="MD"
+      />
+
+      <CollectLienPaymentModal
+        account={
+          lienPayMD
+            ? {
+                id: lienPayMD.id,
+                accountNumber: lienPayMD.accountNumber,
+                balance: lienPayMD.totalCollected,
+                lienAmount: lienPayMD.lienAmount,
+                lienRemaining: lienPayMD.lienRemaining,
+                lienPaidAmount: lienPayMD.lienPaidAmount,
+                lienInterestRate: lienPayMD.lienInterestRate,
+                lienRemarks: lienPayMD.lienRemarks,
+              }
+            : null
+        }
+        onClose={() => setLienPayMD(null)}
+        onCollect={({ accountId, principalPaid, interestPaid, remarks: r, paymentMode: pm, date: d }) =>
+          recordMDLienPayment({ mdId: accountId, principalPaid, interestPaid, remarks: r, paymentMode: pm, date: d })
+        }
+        label="MD"
       />
 
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />

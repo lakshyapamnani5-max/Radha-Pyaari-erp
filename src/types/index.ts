@@ -228,6 +228,14 @@ export interface MDAccount {
   status: AccountStatus;
   lastCollectionDate?: string;
   remarks?: string;
+  lienAmount?: number;
+  lienRemaining?: number;
+  lienPaidAmount?: number;
+  lienInterestPaid?: number;
+  lienInterestRate?: number; // % per month
+  lienDate?: string;
+  lienRemarks?: string;
+  lienPayments?: LienPaymentRecord[];
   closedDate?: string;
   closureAmount?: number;
   closureRemarks?: string;
@@ -282,6 +290,14 @@ export interface RDAccount {
   penaltyPaid: number;
   installments: RDInstallment[];
   status: AccountStatus;
+  lienAmount?: number;
+  lienRemaining?: number;
+  lienPaidAmount?: number;
+  lienInterestPaid?: number;
+  lienInterestRate?: number; // % per month
+  lienDate?: string;
+  lienRemarks?: string;
+  lienPayments?: LienPaymentRecord[];
   closedDate?: string;
   closureAmount?: number;
   closureRemarks?: string;

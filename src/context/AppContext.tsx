@@ -210,6 +210,15 @@ interface AppContextValue {
     date?: string
   ) => TransactionRecord | null;
   updateMDStatus: (mdId: string, status: AccountStatus) => void;
+  updateMDLien: (mdId: string, lienAmount: number, remarks?: string) => { ok: boolean; error?: string };
+  recordMDLienPayment: (input: {
+    mdId: string;
+    principalPaid: number;
+    interestPaid: number;
+    remarks?: string;
+    paymentMode?: PaymentMode;
+    date?: string;
+  }) => { ok: boolean; error?: string; txn?: TransactionRecord };
   deleteMDAccount: (mdId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
 
   // FD
@@ -247,6 +256,15 @@ interface AppContextValue {
   ) => TransactionRecord | null;
   markRDInstallmentMissed: (rdId: string, installmentNumber: number) => void;
   deleteRDInstallment: (rdId: string, installmentNumber: number) => void;
+  updateRDLien: (rdId: string, lienAmount: number, remarks?: string) => { ok: boolean; error?: string };
+  recordRDLienPayment: (input: {
+    rdId: string;
+    principalPaid: number;
+    interestPaid: number;
+    remarks?: string;
+    paymentMode?: PaymentMode;
+    date?: string;
+  }) => { ok: boolean; error?: string; txn?: TransactionRecord };
 
   // Account Closing & Restore
   closeAccount: (input: {
@@ -1989,6 +2007,153 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitDb, notify]
   );
 
+  const updateMDLien = useCallback(
+    (mdId: string, lienAmount: number, remarks?: string) => {
+      const acc = dbRef.current.mdAccounts.find((a) => a.id === mdId);
+      if (!acc) return { ok: false, error: 'MD account not found.' };
+      const cleanAmount = Math.round((Number(lienAmount) || 0) * 100) / 100;
+      if (cleanAmount < 0) return { ok: false, error: 'Lien amount cannot be negative.' };
+      if (cleanAmount > acc.totalCollected) {
+        return {
+          ok: false,
+          error: `Lien amount cannot exceed total collected (₹${acc.totalCollected.toLocaleString('en-IN')}).`,
+        };
+      }
+      const lienRate = dbRef.current.settings.savingsLienInterestRate ?? 18;
+      commitDb((prev) => ({
+        ...prev,
+        mdAccounts: prev.mdAccounts.map((a) =>
+          a.id === mdId
+            ? {
+                ...a,
+                lienAmount: cleanAmount,
+                lienRemaining: cleanAmount,
+                lienPaidAmount: 0,
+                lienInterestPaid: 0,
+                lienInterestRate: cleanAmount > 0 ? lienRate : undefined,
+                lienDate: cleanAmount > 0 ? todayISO() : undefined,
+                lienRemarks: cleanAmount > 0 ? remarks?.trim() || undefined : undefined,
+                lienPayments: cleanAmount > 0 ? [] : a.lienPayments,
+              }
+            : a
+        ),
+      }));
+      notify(
+        cleanAmount > 0
+          ? `MD Lien of ₹${cleanAmount.toLocaleString('en-IN')} placed at ${lienRate}% per month.`
+          : 'MD lien released.'
+      );
+      return { ok: true };
+    },
+    [commitDb, notify]
+  );
+
+  const recordMDLienPayment = useCallback(
+    (input: {
+      mdId: string;
+      principalPaid: number;
+      interestPaid: number;
+      remarks?: string;
+      paymentMode?: PaymentMode;
+      date?: string;
+    }) => {
+      const acc = dbRef.current.mdAccounts.find((a) => a.id === input.mdId);
+      if (!acc) return { ok: false, error: 'MD account not found.' };
+      const currentRemaining = acc.lienRemaining ?? acc.lienAmount ?? 0;
+      if (currentRemaining <= 0) return { ok: false, error: 'No active lien remaining on this MD account.' };
+
+      const principal = Math.round((Number(input.principalPaid) || 0) * 100) / 100;
+      const interest = Math.round((Number(input.interestPaid) || 0) * 100) / 100;
+      if (principal < 0 || interest < 0) return { ok: false, error: 'Amounts cannot be negative.' };
+      if (principal + interest <= 0) return { ok: false, error: 'Enter a principal or interest amount greater than zero.' };
+      if (principal > currentRemaining) {
+        return {
+          ok: false,
+          error: `Principal paid cannot exceed remaining lien (₹${currentRemaining.toLocaleString('en-IN')}).`,
+        };
+      }
+
+      const totalReceived = Math.round((principal + interest) * 100) / 100;
+      const newRemaining = Math.max(0, Math.round((currentRemaining - principal) * 100) / 100);
+      const newPaid = Math.round(((acc.lienPaidAmount ?? 0) + principal) * 100) / 100;
+      const newInterestPaid = Math.round(((acc.lienInterestPaid ?? 0) + interest) * 100) / 100;
+      const member = dbRef.current.members.find((m) => m.id === acc.memberId);
+      const { ref, nextCounter } = nextTxnRef(dbRef.current);
+      const nowIso =
+        input.date && input.date !== todayISO()
+          ? `${input.date}T12:00:00.000Z`
+          : new Date().toISOString();
+
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: acc.memberId,
+        memberName: member?.fullName ?? acc.memberId,
+        accountNumber: acc.accountNumber,
+        accountType: 'MD',
+        type: TransactionType.LienCollection,
+        direction: 'credit',
+        amount: totalReceived,
+        paymentMode: input.paymentMode ?? 'Cash',
+        balanceAfter: acc.totalCollected,
+        dateTime: nowIso,
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
+        lienPrincipalPaid: principal,
+        lienInterestPaid: interest,
+        lienRemainingAfter: newRemaining,
+        remarks:
+          input.remarks?.trim() ||
+          `MD Lien Repayment · Principal ₹${principal.toLocaleString('en-IN')} + Interest ₹${interest.toLocaleString('en-IN')} (Remaining Lien: ₹${newRemaining.toLocaleString('en-IN')})`,
+      };
+
+      const paymentRec: LienPaymentRecord = {
+        id: `lp-${Date.now()}`,
+        dateTime: nowIso,
+        principalPaid: principal,
+        interestPaid: interest,
+        totalReceived,
+        remainingAfter: newRemaining,
+        transactionRef: ref,
+        remarks: input.remarks?.trim() || undefined,
+      };
+
+      commitDb((prev) => {
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter };
+        const mergedTxn = { ...txn, referenceNo: tSeq.ref };
+        const mergedPayment = { ...paymentRec, transactionRef: tSeq.ref };
+        return {
+          ...prev,
+          mdAccounts: prev.mdAccounts.map((a) =>
+            a.id === input.mdId
+              ? {
+                  ...a,
+                  lienRemaining: newRemaining,
+                  lienPaidAmount: newPaid,
+                  lienInterestPaid: newInterestPaid,
+                  lienPayments: [mergedPayment, ...(a.lienPayments ?? [])],
+                }
+              : a
+          ),
+          transactions: [mergedTxn, ...prev.transactions],
+          counters: {
+            ...prev.counters,
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
+          },
+        };
+      });
+
+      notify(
+        `Received ₹${totalReceived.toLocaleString('en-IN')} towards MD lien (Remaining: ₹${newRemaining.toLocaleString('en-IN')}).`
+      );
+      return { ok: true, txn };
+    },
+    [commitDb, notify, session]
+  );
+
   const deleteMDAccount = useCallback(
     async (mdId: string, adminPassword: string) => {
       const check = await verifyAdminPassword(adminPassword);
@@ -2443,6 +2608,153 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notify(`Instalment #${installmentNumber} deleted and reopened for collection.`, 'info');
     },
     [commitDb, notify]
+  );
+
+  const updateRDLien = useCallback(
+    (rdId: string, lienAmount: number, remarks?: string) => {
+      const acc = dbRef.current.rdAccounts.find((r) => r.id === rdId);
+      if (!acc) return { ok: false, error: 'RD account not found.' };
+      const cleanAmount = Math.round((Number(lienAmount) || 0) * 100) / 100;
+      if (cleanAmount < 0) return { ok: false, error: 'Lien amount cannot be negative.' };
+      if (cleanAmount > acc.totalDeposited) {
+        return {
+          ok: false,
+          error: `Lien amount cannot exceed total deposited (₹${acc.totalDeposited.toLocaleString('en-IN')}).`,
+        };
+      }
+      const lienRate = dbRef.current.settings.savingsLienInterestRate ?? 18;
+      commitDb((prev) => ({
+        ...prev,
+        rdAccounts: prev.rdAccounts.map((a) =>
+          a.id === rdId
+            ? {
+                ...a,
+                lienAmount: cleanAmount,
+                lienRemaining: cleanAmount,
+                lienPaidAmount: 0,
+                lienInterestPaid: 0,
+                lienInterestRate: cleanAmount > 0 ? lienRate : undefined,
+                lienDate: cleanAmount > 0 ? todayISO() : undefined,
+                lienRemarks: cleanAmount > 0 ? remarks?.trim() || undefined : undefined,
+                lienPayments: cleanAmount > 0 ? [] : a.lienPayments,
+              }
+            : a
+        ),
+      }));
+      notify(
+        cleanAmount > 0
+          ? `RD Lien of ₹${cleanAmount.toLocaleString('en-IN')} placed at ${lienRate}% per month.`
+          : 'RD lien released.'
+      );
+      return { ok: true };
+    },
+    [commitDb, notify]
+  );
+
+  const recordRDLienPayment = useCallback(
+    (input: {
+      rdId: string;
+      principalPaid: number;
+      interestPaid: number;
+      remarks?: string;
+      paymentMode?: PaymentMode;
+      date?: string;
+    }) => {
+      const acc = dbRef.current.rdAccounts.find((r) => r.id === input.rdId);
+      if (!acc) return { ok: false, error: 'RD account not found.' };
+      const currentRemaining = acc.lienRemaining ?? acc.lienAmount ?? 0;
+      if (currentRemaining <= 0) return { ok: false, error: 'No active lien remaining on this RD account.' };
+
+      const principal = Math.round((Number(input.principalPaid) || 0) * 100) / 100;
+      const interest = Math.round((Number(input.interestPaid) || 0) * 100) / 100;
+      if (principal < 0 || interest < 0) return { ok: false, error: 'Amounts cannot be negative.' };
+      if (principal + interest <= 0) return { ok: false, error: 'Enter a principal or interest amount greater than zero.' };
+      if (principal > currentRemaining) {
+        return {
+          ok: false,
+          error: `Principal paid cannot exceed remaining lien (₹${currentRemaining.toLocaleString('en-IN')}).`,
+        };
+      }
+
+      const totalReceived = Math.round((principal + interest) * 100) / 100;
+      const newRemaining = Math.max(0, Math.round((currentRemaining - principal) * 100) / 100);
+      const newPaid = Math.round(((acc.lienPaidAmount ?? 0) + principal) * 100) / 100;
+      const newInterestPaid = Math.round(((acc.lienInterestPaid ?? 0) + interest) * 100) / 100;
+      const member = dbRef.current.members.find((m) => m.id === acc.memberId);
+      const { ref, nextCounter } = nextTxnRef(dbRef.current);
+      const nowIso =
+        input.date && input.date !== todayISO()
+          ? `${input.date}T12:00:00.000Z`
+          : new Date().toISOString();
+
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: acc.memberId,
+        memberName: member?.fullName ?? acc.memberId,
+        accountNumber: acc.accountNumber,
+        accountType: 'RD',
+        type: TransactionType.LienCollection,
+        direction: 'credit',
+        amount: totalReceived,
+        paymentMode: input.paymentMode ?? 'Cash',
+        balanceAfter: acc.totalDeposited,
+        dateTime: nowIso,
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
+        lienPrincipalPaid: principal,
+        lienInterestPaid: interest,
+        lienRemainingAfter: newRemaining,
+        remarks:
+          input.remarks?.trim() ||
+          `RD Lien Repayment · Principal ₹${principal.toLocaleString('en-IN')} + Interest ₹${interest.toLocaleString('en-IN')} (Remaining Lien: ₹${newRemaining.toLocaleString('en-IN')})`,
+      };
+
+      const paymentRec: LienPaymentRecord = {
+        id: `lp-${Date.now()}`,
+        dateTime: nowIso,
+        principalPaid: principal,
+        interestPaid: interest,
+        totalReceived,
+        remainingAfter: newRemaining,
+        transactionRef: ref,
+        remarks: input.remarks?.trim() || undefined,
+      };
+
+      commitDb((prev) => {
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter };
+        const mergedTxn = { ...txn, referenceNo: tSeq.ref };
+        const mergedPayment = { ...paymentRec, transactionRef: tSeq.ref };
+        return {
+          ...prev,
+          rdAccounts: prev.rdAccounts.map((a) =>
+            a.id === input.rdId
+              ? {
+                  ...a,
+                  lienRemaining: newRemaining,
+                  lienPaidAmount: newPaid,
+                  lienInterestPaid: newInterestPaid,
+                  lienPayments: [mergedPayment, ...(a.lienPayments ?? [])],
+                }
+              : a
+          ),
+          transactions: [mergedTxn, ...prev.transactions],
+          counters: {
+            ...prev.counters,
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
+          },
+        };
+      });
+
+      notify(
+        `Received ₹${totalReceived.toLocaleString('en-IN')} towards RD lien (Remaining: ₹${newRemaining.toLocaleString('en-IN')}).`
+      );
+      return { ok: true, txn };
+    },
+    [commitDb, notify, session]
   );
 
   const closeAccount = useCallback(
@@ -3255,6 +3567,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openMDAccount,
         recordMDCollection,
         updateMDStatus,
+        updateMDLien,
+        recordMDLienPayment,
         deleteMDAccount,
         openFDAccount,
         renewFD,
@@ -3264,6 +3578,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         collectRDInstallment,
         markRDInstallmentMissed,
         deleteRDInstallment,
+        updateRDLien,
+        recordRDLienPayment,
         closeAccount,
         restoreAccount,
         addAccountingLedger,

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Printer, CalendarCheck, AlertTriangle, Trash2 } from 'lucide-react';
+import { Plus, Printer, CalendarCheck, AlertTriangle, Trash2, Shield, IndianRupee } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { PaymentMode, RDAccount, RDInstallment } from '../../types';
@@ -9,9 +9,10 @@ import { calculateRDMaturity } from '../../services/storage';
 import { StatusText } from '../common/StatusText';
 import { ConfirmDialog, Modal } from '../common/Modal';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
+import { ManageLienModal, CollectLienPaymentModal } from '../common/LienModals';
 
 export const RecurringDepositsPage: React.FC = () => {
-  const { openRDAccount, collectRDInstallment, markRDInstallmentMissed, deleteRDInstallment, notify } = useApp();
+  const { openRDAccount, collectRDInstallment, markRDInstallmentMissed, deleteRDInstallment, updateRDLien, recordRDLienPayment, notify } = useApp();
   const db = useScopedDb();
 
   const [openModal, setOpenModal] = useState(false);
@@ -35,6 +36,8 @@ export const RecurringDepositsPage: React.FC = () => {
   const [collectDate, setCollectDate] = useState(todayISO());
   const [collectApplyPenalty, setCollectApplyPenalty] = useState(false);
   const [deleteInstTarget, setDeleteInstTarget] = useState<RDInstallment | null>(null);
+  const [lienRD, setLienRD] = useState<RDAccount | null>(null);
+  const [lienPayRD, setLienPayRD] = useState<RDAccount | null>(null);
 
   const [selectedRD, setSelectedRD] = useState<RDAccount | null>(null);
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
@@ -167,7 +170,17 @@ export const RecurringDepositsPage: React.FC = () => {
                       )}
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-[#172E47] tabular-nums">
-                      {formatINR(rd.totalDeposited)}
+                      <div>{formatINR(rd.totalDeposited)}</div>
+                      {(rd.lienRemaining ?? 0) > 0 && (
+                        <div className="text-[10px] font-normal text-[#B45309] mt-0.5">
+                          Lien: {formatINR(rd.lienRemaining ?? 0)}
+                        </div>
+                      )}
+                      {(rd.lienRemaining ?? 0) === 0 && (rd.lienAmount ?? 0) > 0 && (
+                        <div className="text-[10px] font-normal text-[#166534] mt-0.5">
+                          Lien Cleared
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-[#166534] tabular-nums">
                       {formatINR(rd.maturityAmount)}
@@ -185,6 +198,26 @@ export const RecurringDepositsPage: React.FC = () => {
                           <CalendarCheck className="w-3 h-3" />
                           Instalments
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setLienRD(rd)}
+                          title="Set or Clear Lien"
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#B45309] border border-[#D97706] rounded hover:bg-[#FFFBEB]"
+                        >
+                          <Shield className="w-3 h-3" />
+                          Lien
+                        </button>
+                        {(rd.lienRemaining ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setLienPayRD(rd)}
+                            title="Pay Lien Amount"
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-white bg-[#B45309] rounded hover:bg-[#92400E]"
+                          >
+                            <IndianRupee className="w-3 h-3" />
+                            Pay Lien
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => printRDReceipt(rd)}
@@ -542,6 +575,47 @@ export const RecurringDepositsPage: React.FC = () => {
         )} and reopen the Collect option for that date.`}
         confirmLabel="Delete & Reopen"
         destructive
+      />
+
+      <ManageLienModal
+        onClose={() => setLienRD(null)}
+        account={lienRD ? {
+          id: lienRD.id,
+          accountNumber: lienRD.accountNumber,
+          balance: lienRD.totalDeposited,
+          lienAmount: lienRD.lienAmount,
+          lienRemaining: lienRD.lienRemaining,
+          lienPaidAmount: lienRD.lienPaidAmount,
+          lienInterestRate: lienRD.lienInterestRate,
+          lienRemarks: lienRD.lienRemarks,
+        } : null}
+        label="RD"
+        onSave={(accountId, amount, remarks) => updateRDLien(accountId, amount, remarks)}
+      />
+
+      <CollectLienPaymentModal
+        onClose={() => setLienPayRD(null)}
+        account={lienPayRD ? {
+          id: lienPayRD.id,
+          accountNumber: lienPayRD.accountNumber,
+          balance: lienPayRD.totalDeposited,
+          lienAmount: lienPayRD.lienAmount,
+          lienRemaining: lienPayRD.lienRemaining,
+          lienPaidAmount: lienPayRD.lienPaidAmount,
+          lienInterestRate: lienPayRD.lienInterestRate,
+          lienRemarks: lienPayRD.lienRemarks,
+        } : null}
+        label="RD"
+        onCollect={(input) =>
+          recordRDLienPayment({
+            rdId: input.accountId,
+            principalPaid: input.principalPaid,
+            interestPaid: input.interestPaid,
+            paymentMode: input.paymentMode,
+            date: input.date,
+            remarks: input.remarks,
+          })
+        }
       />
 
       <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />
