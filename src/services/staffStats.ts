@@ -88,7 +88,10 @@ export function computeStaffMetrics(db: AppDatabase, staff: StaffMember): StaffM
   );
 
   const completedCredits = transactions.filter(
-    (t) => t.status === TransactionStatus.Completed && t.direction === 'credit'
+    (t) =>
+      t.status === TransactionStatus.Completed &&
+      t.type !== TransactionType.Reversal &&
+      t.direction === 'credit'
   );
 
   const totalCollected = completedCredits.reduce((sum, t) => sum + t.amount, 0);

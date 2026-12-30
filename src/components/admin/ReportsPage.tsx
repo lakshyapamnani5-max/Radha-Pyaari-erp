@@ -3,7 +3,7 @@ import { Download, Printer, FileSpreadsheet } from 'lucide-react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { AccountStatus, MemberStatus, TransactionStatus, UserRole } from '../../types';
+import { AccountStatus, MemberStatus, TransactionStatus, TransactionType, UserRole } from '../../types';
 import { exportToCSV, formatDate, formatINR, todayISO } from '../../services/format';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 
@@ -151,10 +151,20 @@ export const ReportsPage: React.FC = () => {
   ].filter((d) => d.value > 0);
 
   const totalCredits = db.transactions
-    .filter((t) => t.status === TransactionStatus.Completed && t.direction === 'credit')
+    .filter(
+      (t) =>
+        t.status === TransactionStatus.Completed &&
+        t.type !== TransactionType.Reversal &&
+        t.direction === 'credit'
+    )
     .reduce((s, t) => s + t.amount, 0);
   const totalDebits = db.transactions
-    .filter((t) => t.status === TransactionStatus.Completed && t.direction === 'debit')
+    .filter(
+      (t) =>
+        t.status === TransactionStatus.Completed &&
+        t.type !== TransactionType.Reversal &&
+        t.direction === 'debit'
+    )
     .reduce((s, t) => s + t.amount, 0);
 
   const printSocietySummary = () => {

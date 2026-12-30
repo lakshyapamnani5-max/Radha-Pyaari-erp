@@ -21,7 +21,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { formatDate, formatINR, formatINRCompact, todayISO } from '../../services/format';
-import { AccountStatus, MemberStatus, TransactionStatus, UserRole } from '../../types';
+import { AccountStatus, MemberStatus, TransactionStatus, TransactionType, UserRole } from '../../types';
 import { AdminSection } from './AdminLayout';
 import { MemberAvatar, StatusText } from '../common/StatusText';
 
@@ -52,7 +52,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       .reduce((sum, a) => sum + a.totalDeposited, 0);
 
     const todayTxns = db.transactions.filter(
-      (t) => t.dateTime.startsWith(today) && t.status === TransactionStatus.Completed
+      (t) =>
+        t.dateTime.startsWith(today) &&
+        t.status === TransactionStatus.Completed &&
+        t.type !== TransactionType.Reversal
     );
     const todayDeposits = todayTxns
       .filter((t) => t.direction === 'credit')

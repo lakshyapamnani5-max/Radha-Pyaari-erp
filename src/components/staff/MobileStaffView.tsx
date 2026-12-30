@@ -80,6 +80,7 @@ export const MobileStaffView: React.FC = () => {
     const todayCredits = (db.transactions ?? []).filter(
       (t) =>
         t.status === TransactionStatus.Completed &&
+        t.type !== TransactionType.Reversal &&
         t.direction === 'credit' &&
         (t.dateTime ?? '').startsWith(today) &&
         (t.processedById === session?.userId || (!t.processedById && t.processedBy === session?.name))
@@ -137,6 +138,7 @@ export const MobileStaffView: React.FC = () => {
     const dayCredits = (db.transactions ?? []).filter(
       (t) =>
         t.status === TransactionStatus.Completed &&
+        t.type !== TransactionType.Reversal &&
         t.direction === 'credit' &&
         (t.dateTime ?? '').startsWith(collectionDate) &&
         (t.processedById === session?.userId || (!t.processedById && t.processedBy === session?.name))
