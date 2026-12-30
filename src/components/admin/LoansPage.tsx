@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, BookOpen, Printer, IndianRupee, Trash2 } from 'lucide-react';
+import { Plus, Search, BookOpen, Printer, IndianRupee, Trash2, AlertTriangle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { LoanFrequency, LoanTenureUnit, PaymentMode, PersonalLoan, UserRole } from '../../types';
@@ -11,7 +11,7 @@ import { PrintModal, PrintPayload } from '../common/PrintModal';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
 
 export const LoansPage: React.FC = () => {
-  const { session, issuePersonalLoan, collectLoanEMI, deletePersonalLoan, notify } = useApp();
+  const { session, issuePersonalLoan, collectLoanEMI, addLoanPenalty, deletePersonalLoan, notify } = useApp();
   const db = useScopedDb();
   const loans = db.loans ?? [];
 
@@ -42,6 +42,10 @@ export const LoansPage: React.FC = () => {
   const [emiMode, setEmiMode] = useState<PaymentMode>('Cash');
   const [emiRemarks, setEmiRemarks] = useState('');
   const [confirmDeleteLoan, setConfirmDeleteLoan] = useState<PersonalLoan | null>(null);
+  const [penaltyLoan, setPenaltyLoan] = useState<PersonalLoan | null>(null);
+  const [penaltyInput, setPenaltyInput] = useState('');
+  const [penaltyDate, setPenaltyDate] = useState(todayISO());
+  const [penaltyRemarks, setPenaltyRemarks] = useState('');
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
 
   const activeLoan = useMemo(
@@ -56,6 +60,29 @@ export const LoansPage: React.FC = () => {
     setEmiDate(todayISO());
     setEmiMode('Cash');
     setEmiRemarks('');
+  };
+
+  const openPenaltyModal = (loan: PersonalLoan) => {
+    setPenaltyLoan(loan);
+    setPenaltyInput('');
+    setPenaltyDate(todayISO());
+    setPenaltyRemarks('');
+  };
+
+  const handleAddPenalty = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!penaltyLoan) return;
+    const res = addLoanPenalty({
+      loanId: penaltyLoan.id,
+      amount: Number(penaltyInput) || 0,
+      date: penaltyDate,
+      remarks: penaltyRemarks,
+    });
+    if (!res.ok) {
+      notify(res.error || 'Could not add penalty.', 'error');
+      return;
+    }
+    setPenaltyLoan(null);
   };
 
   const calcPrincipal = Number(principalAmount) || 0;
@@ -268,7 +295,12 @@ export const LoansPage: React.FC = () => {
                         {formatINR(loan.emiAmount, true)}
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-semibold text-[#172E47] tabular-nums whitespace-nowrap">
-                        {formatINR(loan.remainingBalance, true)}
+                        <div>{formatINR(loan.remainingBalance, true)}</div>
+                        {(loan.penaltyAmount ?? 0) > 0 && (
+                          <div className="text-[10px] font-normal text-[#991B1B]">
+                            Penalty: {formatINR(loan.penaltyAmount ?? 0, true)}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <StatusText status={loan.status} />
@@ -283,6 +315,17 @@ export const LoansPage: React.FC = () => {
                             <BookOpen className="w-3 h-3" />
                             Ledger & Collect EMI
                           </button>
+                          {session?.role === UserRole.Admin && (
+                            <button
+                              type="button"
+                              onClick={() => openPenaltyModal(loan)}
+                              title="Add Penalty"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#991B1B] border border-[#DC2626]/40 hover:bg-[#FEF2F2] rounded"
+                            >
+                              <AlertTriangle className="w-3 h-3" />
+                              Penalty
+                            </button>
+                          )}
                           {session?.role === UserRole.Admin && (
                             <button
                               type="button"
@@ -535,6 +578,11 @@ export const LoansPage: React.FC = () => {
                 <p className="font-mono font-semibold text-[#172E47] mt-0.5">
                   {formatINR(activeLoan.totalPayable, true)}
                 </p>
+                {(activeLoan.penaltyAmount ?? 0) > 0 && (
+                  <p className="text-[10px] text-[#991B1B] mt-0.5">
+                    Incl. Penalty: {formatINR(activeLoan.penaltyAmount ?? 0, true)}
+                  </p>
+                )}
               </div>
               <div className="p-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded">
                 <p className="text-[11px] text-[#5C6B7C]">Total Paid</p>
@@ -639,10 +687,18 @@ export const LoansPage: React.FC = () => {
                           {p.referenceNo}
                         </td>
                         <td className="px-3 py-2 text-[#8C6D2E] whitespace-nowrap">
-                          {p.paymentMode ?? 'Cash'}
+                          {p.entryType === 'penalty' ? (
+                            <span className="text-[#991B1B] font-medium">Penalty</span>
+                          ) : (
+                            p.paymentMode ?? 'Cash'
+                          )}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono font-semibold text-[#166534] tabular-nums">
-                          {formatINR(p.amount, true)}
+                        <td
+                          className={`px-3 py-2 text-right font-mono font-semibold tabular-nums ${
+                            p.entryType === 'penalty' ? 'text-[#991B1B]' : 'text-[#166534]'
+                          }`}
+                        >
+                          {p.entryType === 'penalty' ? `+${formatINR(p.amount, true)}` : formatINR(p.amount, true)}
                         </td>
                         <td className="px-3 py-2 text-right font-mono text-[#172E47] tabular-nums">
                           {formatINR(p.balanceAfter, true)}
@@ -655,6 +711,78 @@ export const LoansPage: React.FC = () => {
               </table>
             </div>
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!penaltyLoan}
+        onClose={() => setPenaltyLoan(null)}
+        title={`Add Loan Penalty · ${penaltyLoan?.loanNumber ?? ''}`}
+        subtitle={
+          penaltyLoan
+            ? `Current Remaining: ${formatINR(penaltyLoan.remainingBalance, true)}`
+            : ''
+        }
+        size="sm"
+      >
+        {penaltyLoan && (
+          <form onSubmit={handleAddPenalty} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Penalty Amount (INR) *
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                step="0.01"
+                value={penaltyInput}
+                onChange={(e) => setPenaltyInput(e.target.value)}
+                placeholder="Enter penalty amount"
+                className="w-full px-3 py-2 text-sm font-mono border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Date</label>
+              <input
+                type="date"
+                value={penaltyDate}
+                onChange={(e) => setPenaltyDate(e.target.value)}
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Remarks</label>
+              <input
+                type="text"
+                value={penaltyRemarks}
+                onChange={(e) => setPenaltyRemarks(e.target.value)}
+                placeholder="e.g. Late EMI penalty"
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
+              />
+            </div>
+            <div className="p-3 bg-[#FEF2F2] border border-[#FECACA] rounded flex justify-between font-semibold text-[#991B1B]">
+              <span>New Remaining Balance:</span>
+              <span className="font-mono">
+                {formatINR(penaltyLoan.remainingBalance + (Number(penaltyInput) || 0), true)}
+              </span>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#EFECE4]">
+              <button
+                type="button"
+                onClick={() => setPenaltyLoan(null)}
+                className="px-4 py-2 border border-[#DED8C9] rounded text-[#172E47]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-[#991B1B] hover:bg-[#7F1D1D] text-white font-medium rounded"
+              >
+                Add Penalty
+              </button>
+            </div>
+          </form>
         )}
       </Modal>
 

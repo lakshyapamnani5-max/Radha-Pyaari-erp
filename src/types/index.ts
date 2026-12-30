@@ -61,6 +61,7 @@ export enum TransactionType {
   LienCollection = 'Lien Repayment',
   LoanDisbursal = 'Personal Loan Disbursal',
   LoanEMICollection = 'Loan EMI Collection',
+  LoanPenalty = 'Loan Penalty',
   Reversal = 'Reversal',
 }
 
@@ -325,6 +326,7 @@ export interface LoanEMIPayment {
   dateTime: string;
   amount: number;
   balanceAfter: number;
+  entryType?: 'emi' | 'penalty';
   paymentMode?: PaymentMode;
   processedBy: string;
   remarks?: string;
@@ -348,6 +350,7 @@ export interface PersonalLoan {
   totalInterest: number;
   totalPayable: number;
   totalPaid: number;
+  penaltyAmount?: number;
   remainingBalance: number;
   status: 'Active' | 'Closed';
   payments: LoanEMIPayment[];

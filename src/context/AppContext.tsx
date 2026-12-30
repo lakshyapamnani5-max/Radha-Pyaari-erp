@@ -319,6 +319,12 @@ interface AppContextValue {
     date?: string;
     remarks?: string;
   }) => { ok: boolean; error?: string; txn?: TransactionRecord };
+  addLoanPenalty: (input: {
+    loanId: string;
+    amount: number;
+    date?: string;
+    remarks?: string;
+  }) => { ok: boolean; error?: string };
   deletePersonalLoan: (loanId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
 
   // Transactions
@@ -3403,6 +3409,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitDb, notify, session, computeStaffCommission]
   );
 
+  const addLoanPenalty = useCallback(
+    (input: { loanId: string; amount: number; date?: string; remarks?: string }) => {
+      const loan = (dbRef.current.loans ?? []).find((l) => l.id === input.loanId);
+      if (!loan) return { ok: false, error: 'Personal loan not found.' };
+      const amt = Math.round((Number(input.amount) || 0) * 100) / 100;
+      if (amt <= 0) return { ok: false, error: 'Penalty amount must be greater than ₹0.' };
+
+      const member = dbRef.current.members.find((m) => m.id === loan.memberId);
+      const { ref, nextCounter } = nextTxnRef(dbRef.current);
+      const newRemaining = Math.round((loan.remainingBalance + amt) * 100) / 100;
+      const nowIso = input.date ? `${input.date}T12:00:00.000Z` : new Date().toISOString();
+
+      const txn: TransactionRecord = {
+        id: `txn-${Date.now()}`,
+        referenceNo: ref,
+        memberId: loan.memberId,
+        memberName: member?.fullName ?? loan.memberId,
+        accountNumber: loan.loanNumber,
+        accountType: 'LN',
+        type: TransactionType.LoanPenalty,
+        direction: 'debit',
+        amount: amt,
+        paymentMode: 'Cash',
+        balanceAfter: newRemaining,
+        dateTime: nowIso,
+        status: TransactionStatus.Completed,
+        processedBy: session?.name ?? 'Admin',
+        processedById: session?.userId ?? 'ADMIN',
+        commissionEarned: 0,
+        remarks:
+          input.remarks?.trim() ||
+          `Loan penalty added (New Remaining: ₹${newRemaining.toLocaleString('en-IN')})`,
+      };
+
+      commitDb((prev) => {
+        const tSeq = prev.transactions.some((t) => t.referenceNo === txn.referenceNo)
+          ? nextTxnRef(prev)
+          : { ref: txn.referenceNo, nextCounter };
+        const mergedTxn = { ...txn, referenceNo: tSeq.ref };
+        return {
+          ...prev,
+          loans: (prev.loans ?? []).map((l) => {
+            if (l.id !== input.loanId) return l;
+            const latestPayable = Math.round((l.totalPayable + amt) * 100) / 100;
+            const latestPenalty = Math.round(((l.penaltyAmount ?? 0) + amt) * 100) / 100;
+            const latestRem = Math.round((l.remainingBalance + amt) * 100) / 100;
+            return {
+              ...l,
+              totalPayable: latestPayable,
+              penaltyAmount: latestPenalty,
+              remainingBalance: latestRem,
+              status: latestRem > 0 ? 'Active' : l.status,
+              payments: [
+                {
+                  id: `lnp-${Date.now()}`,
+                  referenceNo: tSeq.ref,
+                  dateTime: nowIso,
+                  amount: amt,
+                  balanceAfter: latestRem,
+                  entryType: 'penalty',
+                  processedBy: session?.name ?? 'Admin',
+                  remarks: input.remarks?.trim() || 'Loan Penalty',
+                },
+                ...l.payments,
+              ],
+            };
+          }),
+          transactions: [mergedTxn, ...prev.transactions],
+          counters: {
+            ...prev.counters,
+            txn: Math.max(prev.counters.txn ?? 1000, tSeq.nextCounter, nextCounter),
+          },
+        };
+      });
+
+      notify(`Penalty of ₹${amt.toLocaleString('en-IN')} added to ${loan.loanNumber}.`);
+      return { ok: true };
+    },
+    [commitDb, notify, session]
+  );
+
   const deletePersonalLoan = useCallback(
     async (loanId: string, adminPassword: string) => {
       const check = await verifyAdminPassword(adminPassword);
@@ -3640,6 +3727,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteAccountingVoucher,
         issuePersonalLoan,
         collectLoanEMI,
+        addLoanPenalty,
         deletePersonalLoan,
         reverseTransaction,
         updateSettings,
