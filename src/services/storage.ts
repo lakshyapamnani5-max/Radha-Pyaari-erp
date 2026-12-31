@@ -124,6 +124,7 @@ export function createDefaultSettings(): AppSettings {
     mdInterestRate: 6.25,
     rdInterestRate: 7.25,
     rdPenaltyPerMissedMonth: 50,
+    loanPenaltyAmount: 100,
     fdSchemes: [
       { id: 'fd-6m', name: 'Short-Term (6 Months)', tenureMonths: 6, rate: 6.0 },
       { id: 'fd-12m', name: 'Annual Regular (12 Months)', tenureMonths: 12, rate: 7.25 },

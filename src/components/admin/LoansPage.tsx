@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, BookOpen, Printer, IndianRupee, Trash2, AlertTriangle } from 'lucide-react';
+import { Plus, Search, BookOpen, Printer, IndianRupee, Trash2, AlertTriangle, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
-import { LoanFrequency, LoanTenureUnit, PaymentMode, PersonalLoan, UserRole } from '../../types';
-import { formatDate, formatINR, todayISO } from '../../services/format';
+import { LoanFrequency, LoanTenureUnit, PaymentMode, PersonalLoan, TransactionRecord, UserRole } from '../../types';
+import { formatDate, formatDateTime, formatINR, todayISO } from '../../services/format';
 import { StatusText } from '../common/StatusText';
 import { Modal, PasswordConfirmDialog } from '../common/Modal';
 import { EmptyState } from '../common/EmptyState';
@@ -64,7 +64,8 @@ export const LoansPage: React.FC = () => {
 
   const openPenaltyModal = (loan: PersonalLoan) => {
     setPenaltyLoan(loan);
-    setPenaltyInput('');
+    const defaultPenalty = db.settings.loanPenaltyAmount ?? 0;
+    setPenaltyInput(defaultPenalty > 0 ? String(defaultPenalty) : '');
     setPenaltyDate(todayISO());
     setPenaltyRemarks('');
   };
@@ -138,6 +139,46 @@ export const LoansPage: React.FC = () => {
       );
     });
   }, [loans, db.members, query]);
+
+  const loanTransactions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return db.transactions.filter((t) => {
+      if (t.accountType !== 'LN') return false;
+      if (!q) return true;
+      return (
+        t.referenceNo.toLowerCase().includes(q) ||
+        t.accountNumber.toLowerCase().includes(q) ||
+        t.memberId.toLowerCase().includes(q) ||
+        t.memberName.toLowerCase().includes(q)
+      );
+    });
+  }, [db.transactions, query]);
+
+  const printLoanTransaction = (t: TransactionRecord) => {
+    setPrintDoc({
+      title: 'Loan Transaction Receipt',
+      referenceNo: t.referenceNo,
+      issuedAt: t.dateTime,
+      amountHighlight: {
+        label: `${t.type} (${t.direction === 'credit' ? 'Credit' : 'Debit'})`,
+        value: formatINR(t.amount, true),
+      },
+      rows: [
+        { label: 'Reference No.', value: t.referenceNo, mono: true, emphasis: true },
+        { label: 'Loan Number', value: t.accountNumber, mono: true, emphasis: true },
+        { label: 'Member Name', value: t.memberName, emphasis: true },
+        { label: 'Member ID', value: t.memberId, mono: true },
+        { label: 'Payment Mode', value: t.paymentMode ?? 'Cash' },
+        {
+          label: 'Balance After',
+          value: t.balanceAfter !== undefined ? formatINR(t.balanceAfter, true) : '—',
+          mono: true,
+        },
+        { label: 'Processed By', value: t.processedBy },
+        { label: 'Remarks', value: t.remarks ?? '—' },
+      ],
+    });
+  };
 
   const handleIssueLoan = (e: React.FormEvent) => {
     e.preventDefault();
@@ -346,6 +387,96 @@ export const LoansPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Loan Transactions Section */}
+      <div className="bg-white border border-[#E2DAC6] rounded-md overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[#E2DAC6] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-serif-heading text-base font-semibold text-[#172E47]">
+              Loan Transactions
+            </h3>
+            <p className="text-[11px] text-[#5C6B7C]">
+              All personal loan disbursals, EMI collections, penalties, and reversals ({loanTransactions.length})
+            </p>
+          </div>
+        </div>
+        {loanTransactions.length === 0 ? (
+          <p className="px-5 py-8 text-center text-xs text-[#5C6B7C]">
+            No loan transactions recorded yet.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#F8F6EF]/80 border-b border-[#E2DAC6] text-[11px] font-semibold text-[#5C6B7C]">
+                  <th className="px-4 py-2.5">Reference</th>
+                  <th className="px-4 py-2.5">Date & Time</th>
+                  <th className="px-4 py-2.5">Member</th>
+                  <th className="px-4 py-2.5">Loan No.</th>
+                  <th className="px-4 py-2.5">Type</th>
+                  <th className="px-4 py-2.5">Mode</th>
+                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5 text-right">Amount</th>
+                  <th className="px-4 py-2.5 text-right">Receipt</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFECE4]">
+                {loanTransactions.map((t) => (
+                  <tr key={t.id} className="hover:bg-[#F8F6EF]/50">
+                    <td className="px-4 py-2.5 font-mono text-[#172E47] whitespace-nowrap">
+                      {t.referenceNo}
+                    </td>
+                    <td className="px-4 py-2.5 text-[#5C6B7C] whitespace-nowrap">
+                      {formatDateTime(t.dateTime)}
+                    </td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">
+                      <p className="font-medium text-[#172E47]">{t.memberName}</p>
+                      <p className="font-mono text-[11px] text-[#5C6B7C]">{t.memberId}</p>
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-[#172E47] whitespace-nowrap">
+                      {t.accountNumber}
+                    </td>
+                    <td className="px-4 py-2.5 text-[#172E47] whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">
+                        {t.direction === 'credit' ? (
+                          <ArrowDownLeft className="w-3.5 h-3.5 text-[#166534]" />
+                        ) : (
+                          <ArrowUpRight className="w-3.5 h-3.5 text-[#991B1B]" />
+                        )}
+                        {t.type}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 text-[#5C6B7C] whitespace-nowrap">
+                      {t.paymentMode ?? 'Cash'}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <StatusText status={t.status} />
+                    </td>
+                    <td
+                      className={`px-4 py-2.5 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                        t.direction === 'credit' ? 'text-[#166534]' : 'text-[#991B1B]'
+                      }`}
+                    >
+                      {t.direction === 'credit' ? '+' : '−'}
+                      {formatINR(t.amount, true)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => printLoanTransaction(t)}
+                        title="Print Receipt"
+                        className="p-1.5 text-[#5C6B7C] hover:text-[#172E47] hover:bg-[#F8F6EF] rounded"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       {/* Issue Personal Loan Modal */}
       <Modal

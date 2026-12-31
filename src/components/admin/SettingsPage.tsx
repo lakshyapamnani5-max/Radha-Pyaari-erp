@@ -35,6 +35,7 @@ export const SettingsPage: React.FC = () => {
     mdInterestRate: String(db.settings.mdInterestRate),
     rdInterestRate: String(db.settings.rdInterestRate),
     rdPenaltyPerMissedMonth: String(db.settings.rdPenaltyPerMissedMonth),
+    loanPenaltyAmount: String(db.settings.loanPenaltyAmount ?? 100),
   });
 
   const [schemes, setSchemes] = useState(db.settings.fdSchemes);
@@ -58,6 +59,7 @@ export const SettingsPage: React.FC = () => {
       mdInterestRate: Number(form.mdInterestRate) || 0,
       rdInterestRate: Number(form.rdInterestRate) || 0,
       rdPenaltyPerMissedMonth: Number(form.rdPenaltyPerMissedMonth) || 0,
+      loanPenaltyAmount: Math.max(0, Number(form.loanPenaltyAmount) || 0),
       fdSchemes: schemes,
       memberFormRequiredFields: reqFields,
     });
@@ -237,6 +239,22 @@ export const SettingsPage: React.FC = () => {
                 }
                 className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
               />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Loan Penalty (₹)</label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={form.loanPenaltyAmount}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, loanPenaltyAmount: e.target.value }))
+                }
+                className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
+              />
+              <p className="text-[10px] text-[#5C6B7C] mt-0.5">
+                One-click penalty amount for missed loan EMIs on Dashboard.
+              </p>
             </div>
           </div>
 

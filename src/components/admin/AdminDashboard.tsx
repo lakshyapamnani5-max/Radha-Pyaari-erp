@@ -8,6 +8,8 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   ArrowRight,
+  AlertTriangle,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -21,7 +23,14 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { formatDate, formatINR, formatINRCompact, todayISO } from '../../services/format';
-import { AccountStatus, MemberStatus, TransactionStatus, TransactionType, UserRole } from '../../types';
+import {
+  AccountStatus,
+  MemberStatus,
+  PersonalLoan,
+  TransactionStatus,
+  TransactionType,
+  UserRole,
+} from '../../types';
 import { AdminSection } from './AdminLayout';
 import { MemberAvatar, StatusText } from '../common/StatusText';
 
@@ -30,11 +39,44 @@ interface AdminDashboardProps {
   onViewMember?: (memberId: string) => void;
 }
 
+function parseISODateUTC(dateStr: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateStr || '').trim());
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]) - 1;
+  const d = Number(match[3]);
+  return new Date(Date.UTC(y, m, d));
+}
+
+function isLoanEmiDueOnDate(loan: PersonalLoan, dateISO: string): boolean {
+  if (loan.status !== 'Active' || loan.remainingBalance <= 0) return false;
+  if (!loan.issuedDate || dateISO <= loan.issuedDate) return false;
+  const issued = parseISODateUTC(loan.issuedDate);
+  const target = parseISODateUTC(dateISO);
+  if (!issued || !target) return false;
+
+  const freq = loan.repaymentFrequency ?? 'Monthly';
+  const diffDays = Math.round((target.getTime() - issued.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 0) return false;
+
+  if (freq === 'Daily') return true;
+  if (freq === 'Weekly') return diffDays % 7 === 0;
+
+  // Monthly: match day-of-month, or last day of month if issued on 29-31
+  const issuedDay = issued.getUTCDate();
+  const targetYear = target.getUTCFullYear();
+  const targetMonth = target.getUTCMonth();
+  const lastDayOfTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const expectedDay = Math.min(issuedDay, lastDayOfTargetMonth);
+  return target.getUTCDate() === expectedDay;
+}
+
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) => {
-  const { session } = useApp();
+  const { session, addLoanPenalty, notify } = useApp();
   const db = useScopedDb();
   const isStaffMode = session?.role === UserRole.Staff;
   const today = todayISO();
+  const configuredLoanPenalty = db.settings.loanPenaltyAmount ?? 100;
 
   const metrics = useMemo(() => {
     const activeMembers = db.members.filter((m) => m.status === MemberStatus.Active).length;
@@ -64,6 +106,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       .filter((t) => t.direction === 'debit')
       .reduce((sum, t) => sum + t.amount, 0);
 
+    const loans = db.loans ?? [];
+    const activeLoans = loans.filter((l) => l.status === 'Active');
+    const totalLoanGiven = loans.reduce((sum, l) => sum + l.principalAmount, 0);
+    const totalLoanRemaining = activeLoans.reduce((sum, l) => sum + l.remainingBalance, 0);
+
+    const dueLoansToday = activeLoans.filter((l) => isLoanEmiDueOnDate(l, today));
+    const todayLoanEmiReceivable = dueLoansToday.reduce(
+      (sum, l) => sum + Math.min(l.emiAmount, l.remainingBalance),
+      0
+    );
+
+    const todayLoanReceivedTxns = todayTxns.filter(
+      (t) => t.type === TransactionType.LoanEMICollection
+    );
+    const todayLoanReceived = todayLoanReceivedTxns.reduce((sum, t) => sum + t.amount, 0);
+
+    const paidLoanNosToday = new Set(todayLoanReceivedTxns.map((t) => t.accountNumber));
+    const penaltyLoanNosToday = new Set(
+      todayTxns
+        .filter((t) => t.type === TransactionType.LoanPenalty)
+        .map((t) => t.accountNumber)
+    );
+
+    const unpaidDueLoansToday = dueLoansToday
+      .filter((l) => !paidLoanNosToday.has(l.loanNumber))
+      .map((l) => {
+        const member = db.members.find((m) => m.id === l.memberId);
+        return {
+          loan: l,
+          memberName: member?.fullName ?? l.memberId,
+          dueAmount: Math.min(l.emiAmount, l.remainingBalance),
+          penaltyAddedToday: penaltyLoanNosToday.has(l.loanNumber),
+        };
+      });
+
     return {
       totalMembers: db.members.length,
       activeMembers,
@@ -73,7 +150,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       totalRD,
       todayDeposits,
       todayWithdrawals,
-      totalLoans: 0,
+      totalLoanGiven,
+      totalLoanRemaining,
+      totalLoansCount: loans.length,
+      activeLoansCount: activeLoans.length,
+      todayLoanEmiReceivable,
+      dueTodayCount: dueLoansToday.length,
+      todayLoanReceived,
+      receivedTodayCount: todayLoanReceivedTxns.length,
+      unpaidDueLoansToday,
     };
   }, [db, today]);
 
@@ -160,9 +245,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       onClick: () => onNavigate('rd'),
     },
     {
-      label: 'Total Loans',
-      value: 'Coming Soon',
-      sub: 'Loan module scheduled',
+      label: 'Total Loan Given',
+      value: formatINR(metrics.totalLoanGiven),
+      sub: `${metrics.activeLoansCount}/${metrics.totalLoansCount} active · ${formatINR(metrics.totalLoanRemaining)} due`,
+      onClick: () => onNavigate('loans'),
+    },
+    {
+      label: 'Loan EMI Receivable Today',
+      value: formatINR(metrics.todayLoanEmiReceivable),
+      sub: `${metrics.dueTodayCount} EMI due today · ${metrics.unpaidDueLoansToday.length} pending`,
+      onClick: () => onNavigate('loans'),
+    },
+    {
+      label: 'Loan Received Today',
+      value: formatINR(metrics.todayLoanReceived),
+      sub: `${metrics.receivedTodayCount} EMI collection(s) today`,
       onClick: () => onNavigate('loans'),
     },
     {
@@ -349,6 +446,122 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             )}
           </div>
         </div>
+      </div>
+
+      {/* Today's Pending Loan EMIs (Not Received) */}
+      <div className="bg-white border border-[#E2DAC6] rounded-md p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 className="font-serif-heading text-base font-semibold text-[#172E47]">
+              Today&apos;s Loan EMIs Pending ({formatDate(today)})
+            </h3>
+            <p className="text-xs text-[#5C6B7C]">
+              Active loans with EMI due today that have not been received yet
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            {!isStaffMode && (
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="text-xs font-medium text-[#5C6B7C] hover:text-[#172E47]"
+              >
+                Penalty Setting: <span className="font-mono font-semibold">{formatINR(configuredLoanPenalty)}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate('loans')}
+              className="text-xs font-medium text-[#8C6D2E] hover:text-[#172E47]"
+            >
+              Manage Loans
+            </button>
+          </div>
+        </div>
+        {metrics.unpaidDueLoansToday.length === 0 ? (
+          <div className="py-5 text-center text-xs text-[#5C6B7C] flex items-center justify-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-[#166534]" />
+            {metrics.dueTodayCount === 0
+              ? 'No loan EMIs scheduled for today.'
+              : 'All loan EMIs due today have been received.'}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#E2DAC6] text-[11px] font-semibold text-[#5C6B7C]">
+                  <th className="py-2 pr-3">Loan No.</th>
+                  <th className="py-2 pr-3">Member</th>
+                  <th className="py-2 pr-3">Schedule</th>
+                  <th className="py-2 pr-3 text-right">EMI Due</th>
+                  <th className="py-2 pr-3 text-right">Remaining</th>
+                  <th className="py-2 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFECE4] text-xs">
+                {metrics.unpaidDueLoansToday.map(({ loan, memberName, dueAmount, penaltyAddedToday }) => (
+                  <tr key={loan.id} className="hover:bg-[#F8F6EF]/50">
+                    <td className="py-2.5 pr-3 font-mono font-medium text-[#172E47] whitespace-nowrap">
+                      {loan.loanNumber}
+                    </td>
+                    <td className="py-2.5 pr-3 text-[#172E47] whitespace-nowrap">
+                      {memberName}
+                    </td>
+                    <td className="py-2.5 pr-3 text-[#5C6B7C] whitespace-nowrap">
+                      {loan.repaymentFrequency ?? 'Monthly'} · Issued {formatDate(loan.issuedDate)}
+                    </td>
+                    <td className="py-2.5 pr-3 text-right font-mono font-semibold text-[#8C6D2E] tabular-nums whitespace-nowrap">
+                      {formatINR(dueAmount, true)}
+                    </td>
+                    <td className="py-2.5 pr-3 text-right font-mono text-[#172E47] tabular-nums whitespace-nowrap">
+                      {formatINR(loan.remainingBalance, true)}
+                    </td>
+                    <td className="py-2.5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        {penaltyAddedToday ? (
+                          <span className="px-2 py-1 text-[11px] font-medium bg-[#FEF2F2] text-[#991B1B] rounded">
+                            Penalty Added Today
+                          </span>
+                        ) : !isStaffMode ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (configuredLoanPenalty <= 0) {
+                                notify('Set Loan Penalty Amount in Settings first.', 'error');
+                                onNavigate('settings');
+                                return;
+                              }
+                              const res = addLoanPenalty({
+                                loanId: loan.id,
+                                amount: configuredLoanPenalty,
+                                date: today,
+                                remarks: 'Missed EMI penalty (Dashboard)',
+                              });
+                              if (!res.ok) {
+                                notify(res.error || 'Could not add penalty.', 'error');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white bg-[#991B1B] hover:bg-[#7F1D1D] rounded"
+                          >
+                            <AlertTriangle className="w-3 h-3" />
+                            Add Penalty ({formatINR(configuredLoanPenalty)})
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('loans')}
+                          className="px-2.5 py-1 text-[11px] font-medium text-[#172E47] bg-[#F8F6EF] border border-[#E2DAC6] hover:border-[#B99A55] rounded"
+                        >
+                          Collect
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Upcoming FD Maturities + RD Instalments */}

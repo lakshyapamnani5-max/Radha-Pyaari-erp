@@ -417,6 +417,7 @@ export interface AppSettings {
   mdInterestRate: number;
   rdInterestRate: number;
   rdPenaltyPerMissedMonth: number;
+  loanPenaltyAmount?: number;
   fdSchemes: FDScheme[];
   memberFormRequiredFields?: MemberFormRequiredConfig;
   ratesDisclaimer: string;

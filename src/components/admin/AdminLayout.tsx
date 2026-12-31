@@ -21,6 +21,7 @@ import {
   RotateCcw,
   BookOpen,
   ArrowLeft,
+  Percent,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { BrandLogo } from '../common/BrandLogo';
@@ -40,6 +41,7 @@ export type AdminSection =
   | 'transactions'
   | 'daywise-collection'
   | 'staff'
+  | 'commissions'
   | 'loans'
   | 'closing'
   | 'restore'
@@ -70,6 +72,7 @@ const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string }> 
   transactions: { title: 'Transactions', breadcrumb: 'Transactions' },
   'daywise-collection': { title: 'Daywise Collection', breadcrumb: 'Daywise Collection' },
   staff: { title: 'Field Staff & Agents', breadcrumb: 'Staff' },
+  commissions: { title: 'Commissions', breadcrumb: 'Commissions' },
   loans: { title: 'Loans', breadcrumb: 'Loans' },
   closing: { title: 'Closing Accounts', breadcrumb: 'Accounts / Closing Accounts' },
   restore: { title: 'Restore Accounts', breadcrumb: 'Accounts / Restore Accounts' },
@@ -331,6 +334,17 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           >
             <Briefcase className="w-4 h-4 shrink-0" />
             <span className="truncate">Staff & Agents</span>
+          </button>
+        )}
+
+        {!isStaffMode && (
+          <button
+            type="button"
+            onClick={() => handleSelect('commissions')}
+            className={navItemClass(activeSection === 'commissions')}
+          >
+            <Percent className="w-4 h-4 shrink-0" />
+            <span className="truncate">Commissions</span>
           </button>
         )}
 
