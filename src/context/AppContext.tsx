@@ -3797,14 +3797,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       if (!existing || !existing.checkInTime) {
-        const shiftStartMins = parseShiftMinutes(dbRef.current.settings.staffShiftStartTime, 10 * 60);
+        const effectiveStart =
+          staffMember.shiftStartTime || dbRef.current.settings.staffShiftStartTime;
+        const shiftStartMins = parseShiftMinutes(effectiveStart, 10 * 60);
         const graceMins = Math.max(0, Number(dbRef.current.settings.staffLateGraceMinutes ?? 15));
         const nowMins = now.getHours() * 60 + now.getMinutes();
         const isLate = nowMins > shiftStartMins + graceMins;
         const lateMinutes = isLate ? Math.max(1, nowMins - shiftStartMins) : 0;
-        const lateDeduction = isLate
-          ? Math.max(0, Number(dbRef.current.settings.staffLateDeductionAmount ?? 100))
-          : 0;
+        let lateDeduction = 0;
+        if (isLate) {
+          const perDay = Number(staffMember.lateDeductionPerDay);
+          const perHour = Number(staffMember.lateDeductionPerHour);
+          const hasCustomDay = staffMember.lateDeductionPerDay !== undefined && Number.isFinite(perDay);
+          const hasCustomHour = staffMember.lateDeductionPerHour !== undefined && Number.isFinite(perHour);
+          if (hasCustomDay || hasCustomHour) {
+            const dayPart = hasCustomDay ? Math.max(0, perDay) : 0;
+            const hourPart = hasCustomHour
+              ? Math.max(0, perHour) * (lateMinutes / 60)
+              : 0;
+            lateDeduction = Math.round((dayPart + hourPart) * 100) / 100;
+          } else {
+            lateDeduction = Math.max(
+              0,
+              Number(dbRef.current.settings.staffLateDeductionAmount ?? 100)
+            );
+          }
+        }
 
         const record: StaffAttendanceRecord = {
           id: existing?.id ?? `att-${staffMember.id}-${today}`,
@@ -3855,9 +3873,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             error: `QR locked for ${staffMember.fullName}. Check-In already marked — wait ${waitText} before Check-Out.`,
           };
         }
+        const effectiveEnd =
+          staffMember.shiftEndTime || dbRef.current.settings.staffShiftEndTime;
+        const shiftEndMins = parseShiftMinutes(effectiveEnd, 18 * 60);
+        const nowOutMins = now.getHours() * 60 + now.getMinutes();
+        const isEarlyCheckout = nowOutMins < shiftEndMins;
+        const earlyCheckoutMinutes = isEarlyCheckout ? Math.max(1, shiftEndMins - nowOutMins) : 0;
+        const nextStatus: StaffAttendanceRecord['status'] = isEarlyCheckout
+          ? existing.isLate
+            ? existing.status
+            : 'Early Checkout'
+          : existing.status;
+
         const updatedRecord: StaffAttendanceRecord = {
           ...existing,
           checkOutTime: nowIso,
+          isEarlyCheckout,
+          earlyCheckoutMinutes,
+          status: nextStatus,
           updatedAt: nowIso,
         };
         commitDb((prev) => ({
@@ -3866,7 +3899,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             a.id === existing.id ? updatedRecord : a
           ),
         }));
-        notify(`${staffMember.fullName} checked out.`);
+        notify(
+          isEarlyCheckout
+            ? `${staffMember.fullName} checked out EARLY (${earlyCheckoutMinutes}m before shift end).`
+            : `${staffMember.fullName} checked out.`
+        );
         return { ok: true, action: 'checkout' as const, record: updatedRecord, staff: staffMember };
       }
 
@@ -3906,7 +3943,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const checkInIso = toLocalIso(input.date, input.checkInHHMM);
       const checkOutIso = toLocalIso(input.date, input.checkOutHHMM);
-      const shiftStartMins = parseShiftMinutes(dbRef.current.settings.staffShiftStartTime, 10 * 60);
+      const effectiveStart =
+        staffMember.shiftStartTime || dbRef.current.settings.staffShiftStartTime;
+      const shiftStartMins = parseShiftMinutes(effectiveStart, 10 * 60);
       const graceMins = Math.max(0, Number(dbRef.current.settings.staffLateGraceMinutes ?? 15));
 
       let computedLate = input.isLate;
@@ -3917,11 +3956,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         computedLateMins = computedLate ? Math.max(1, inMins - shiftStartMins) : 0;
       }
       const isLate = Boolean(computedLate);
+      let defaultDeduction = Math.max(
+        0,
+        Number(dbRef.current.settings.staffLateDeductionAmount ?? 100)
+      );
+      if (isLate) {
+        const perDay = Number(staffMember.lateDeductionPerDay);
+        const perHour = Number(staffMember.lateDeductionPerHour);
+        const hasCustomDay =
+          staffMember.lateDeductionPerDay !== undefined && Number.isFinite(perDay);
+        const hasCustomHour =
+          staffMember.lateDeductionPerHour !== undefined && Number.isFinite(perHour);
+        if (hasCustomDay || hasCustomHour) {
+          const dayPart = hasCustomDay ? Math.max(0, perDay) : 0;
+          const hourPart = hasCustomHour
+            ? Math.max(0, perHour) * (computedLateMins / 60)
+            : 0;
+          defaultDeduction = Math.round((dayPart + hourPart) * 100) / 100;
+        }
+      }
       const lateDeduction =
         input.lateDeduction !== undefined
           ? Math.max(0, Number(input.lateDeduction) || 0)
           : isLate
-          ? Math.max(0, Number(dbRef.current.settings.staffLateDeductionAmount ?? 100))
+          ? defaultDeduction
           : 0;
 
       const existing = (dbRef.current.attendance ?? []).find(

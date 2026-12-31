@@ -272,7 +272,7 @@ export const SettingsPage: React.FC = () => {
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div>
-                <label className="block font-medium text-[#172E47] mb-1">Shift Start Time</label>
+                <label className="block font-medium text-[#172E47] mb-1">Check-In Time</label>
                 <input
                   type="time"
                   value={form.staffShiftStartTime}
@@ -281,9 +281,12 @@ export const SettingsPage: React.FC = () => {
                   }
                   className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
                 />
+                <p className="text-[10px] text-[#5C6B7C] mt-0.5">
+                  Late after this time + grace minutes.
+                </p>
               </div>
               <div>
-                <label className="block font-medium text-[#172E47] mb-1">Shift End Time</label>
+                <label className="block font-medium text-[#172E47] mb-1">Check-Out Time</label>
                 <input
                   type="time"
                   value={form.staffShiftEndTime}
@@ -292,6 +295,9 @@ export const SettingsPage: React.FC = () => {
                   }
                   className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
                 />
+                <p className="text-[10px] text-[#5C6B7C] mt-0.5">
+                  Daily staff shift closing time.
+                </p>
               </div>
               <div>
                 <label className="block font-medium text-[#172E47] mb-1">Late Grace (min)</label>

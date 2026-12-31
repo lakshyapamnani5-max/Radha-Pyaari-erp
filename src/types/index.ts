@@ -89,6 +89,10 @@ export interface StaffMember {
   staffRoles?: ('Staff' | 'Agent' | 'Bank Staff')[];
   allowCollection?: boolean;
   monthlySalary?: number;
+  shiftStartTime?: string; // HH:mm per-staff check-in time
+  shiftEndTime?: string; // HH:mm per-staff check-out time
+  lateDeductionPerDay?: number; // Flat INR deduction per late day
+  lateDeductionPerHour?: number; // INR deduction per late hour
   commissionRate: number; // % commission on collections
   accountOpeningBonus: number; // Flat INR bonus per account opened
   assignedArea?: string;
@@ -107,8 +111,10 @@ export interface StaffAttendanceRecord {
   checkOutTime?: string; // ISO timestamp
   isLate: boolean;
   lateMinutes: number;
+  isEarlyCheckout?: boolean;
+  earlyCheckoutMinutes?: number;
   lateDeduction: number;
-  status: 'Present' | 'Late' | 'Half Day' | 'Absent';
+  status: 'Present' | 'Late' | 'Early Checkout' | 'Half Day' | 'Absent';
   markedBy: 'QR Scanner' | 'Manual';
   remarks?: string;
   createdAt: string;

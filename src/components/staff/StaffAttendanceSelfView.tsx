@@ -54,10 +54,14 @@ export const StaffAttendanceSelfView: React.FC<StaffAttendanceSelfViewProps> = (
   const [qrError, setQrError] = useState<string>('');
 
   const qrPayload = `RP-ATT:${staff.id}`;
-  const shiftStart = db.settings.staffShiftStartTime ?? '10:00';
-  const shiftEnd = db.settings.staffShiftEndTime ?? '18:00';
+  const shiftStart = staff.shiftStartTime || db.settings.staffShiftStartTime || '10:00';
+  const shiftEnd = staff.shiftEndTime || db.settings.staffShiftEndTime || '18:00';
   const graceMinutes = db.settings.staffLateGraceMinutes ?? 15;
-  const lateDeductionRate = db.settings.staffLateDeductionAmount ?? 100;
+  const lateDeductionPerDay =
+    staff.lateDeductionPerDay !== undefined
+      ? staff.lateDeductionPerDay
+      : db.settings.staffLateDeductionAmount ?? 100;
+  const lateDeductionPerHour = staff.lateDeductionPerHour ?? 0;
   const hasCollectionAccess = canStaffCollect(staff);
 
   useEffect(() => {
@@ -179,6 +183,11 @@ export const StaffAttendanceSelfView: React.FC<StaffAttendanceSelfViewProps> = (
                     · Late ({todayRecord.lateMinutes}m, −{formatINR(todayRecord.lateDeduction)})
                   </span>
                 )}
+                {todayRecord.isEarlyCheckout && (
+                  <span className="ml-1.5 text-[#9A3412] font-semibold">
+                    · Early Checkout ({todayRecord.earlyCheckoutMinutes ?? 0}m)
+                  </span>
+                )}
               </p>
             )}
           </div>
@@ -227,7 +236,13 @@ export const StaffAttendanceSelfView: React.FC<StaffAttendanceSelfViewProps> = (
             </p>
             <p>
               Grace period: {graceMinutes} min · Late deduction:{' '}
-              <strong className="text-[#991B1B]">{formatINR(lateDeductionRate)}</strong>/day
+              <strong className="text-[#991B1B]">{formatINR(lateDeductionPerDay)}</strong>/day
+              {lateDeductionPerHour > 0 && (
+                <>
+                  {' '}
+                  + <strong className="text-[#991B1B]">{formatINR(lateDeductionPerHour)}</strong>/hr
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -326,9 +341,20 @@ export const StaffAttendanceSelfView: React.FC<StaffAttendanceSelfViewProps> = (
                           {formatDurationBetween(r.checkInTime, r.checkOutTime)}
                         </td>
                         <td className="px-4 py-2.5 whitespace-nowrap">
-                          {r.isLate ? (
+                          {r.status === 'Late' || r.isLate ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#FEF2F2] text-[#991B1B] border border-[#FECACA]">
-                              Late · {r.lateMinutes}m
+                              Late{r.lateMinutes > 0 ? ` · ${r.lateMinutes}m` : ''}
+                            </span>
+                          ) : r.status === 'Early Checkout' || r.isEarlyCheckout ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#FFF7ED] text-[#9A3412] border border-[#FED7AA]">
+                              Early Checkout
+                              {(r.earlyCheckoutMinutes ?? 0) > 0
+                                ? ` · ${r.earlyCheckoutMinutes}m`
+                                : ''}
+                            </span>
+                          ) : r.status === 'Present' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#F0FDF4] text-[#166534] border border-[#BBF7D0]">
+                              On Time
                             </span>
                           ) : (
                             <StatusText status={r.status} />
@@ -406,7 +432,9 @@ export const StaffAttendanceSelfView: React.FC<StaffAttendanceSelfViewProps> = (
             <div className="py-2 flex justify-between gap-3">
               <span className="text-[#5C6B7C]">Late Deduction</span>
               <span className="font-mono text-[#991B1B]">
-                {formatINR(lateDeductionRate)} (after {graceMinutes}m grace)
+                {formatINR(lateDeductionPerDay)}/day
+                {lateDeductionPerHour > 0 ? ` + ${formatINR(lateDeductionPerHour)}/hr` : ''} (after{' '}
+                {graceMinutes}m grace)
               </span>
             </div>
           </div>

@@ -44,6 +44,10 @@ export const StaffPage: React.FC = () => {
     staffRoles: ['Agent'] as ('Staff' | 'Agent' | 'Bank Staff')[],
     allowCollection: true,
     monthlySalary: '0',
+    shiftStartTime: db.settings.staffShiftStartTime ?? '10:00',
+    shiftEndTime: db.settings.staffShiftEndTime ?? '18:00',
+    lateDeductionPerDay: String(db.settings.staffLateDeductionAmount ?? 100),
+    lateDeductionPerHour: '0',
     assignedArea: '',
     commissionRate: '2',
     accountOpeningBonus: '50',
@@ -65,6 +69,10 @@ export const StaffPage: React.FC = () => {
     staffRoles: ['Agent'] as ('Staff' | 'Agent' | 'Bank Staff')[],
     allowCollection: true,
     monthlySalary: '0',
+    shiftStartTime: db.settings.staffShiftStartTime ?? '10:00',
+    shiftEndTime: db.settings.staffShiftEndTime ?? '18:00',
+    lateDeductionPerDay: String(db.settings.staffLateDeductionAmount ?? 100),
+    lateDeductionPerHour: '0',
     assignedArea: '',
     commissionRate: '2',
     accountOpeningBonus: '50',
@@ -291,6 +299,10 @@ export const StaffPage: React.FC = () => {
           staffRoles: addForm.staffRoles.length > 0 ? addForm.staffRoles : ['Agent'],
           allowCollection: addForm.allowCollection,
           monthlySalary: Math.max(0, Number(addForm.monthlySalary) || 0),
+          shiftStartTime: addForm.shiftStartTime || undefined,
+          shiftEndTime: addForm.shiftEndTime || undefined,
+          lateDeductionPerDay: Math.max(0, Number(addForm.lateDeductionPerDay) || 0),
+          lateDeductionPerHour: Math.max(0, Number(addForm.lateDeductionPerHour) || 0),
           assignedArea: addForm.assignedArea.trim() || undefined,
           commissionRate: Math.max(0, Number(addForm.commissionRate) || 0),
           accountOpeningBonus: Math.max(0, Number(addForm.accountOpeningBonus) || 0),
@@ -316,6 +328,10 @@ export const StaffPage: React.FC = () => {
         staffRoles: ['Agent'],
         allowCollection: true,
         monthlySalary: '0',
+        shiftStartTime: db.settings.staffShiftStartTime ?? '10:00',
+        shiftEndTime: db.settings.staffShiftEndTime ?? '18:00',
+        lateDeductionPerDay: String(db.settings.staffLateDeductionAmount ?? 100),
+        lateDeductionPerHour: '0',
         assignedArea: '',
         commissionRate: '2',
         accountOpeningBonus: '50',
@@ -339,6 +355,14 @@ export const StaffPage: React.FC = () => {
           ? s.allowCollection
           : getStaffRoles(s).some((r) => r === 'Agent' || r === 'Staff'),
       monthlySalary: String(s.monthlySalary ?? 0),
+      shiftStartTime: s.shiftStartTime || db.settings.staffShiftStartTime || '10:00',
+      shiftEndTime: s.shiftEndTime || db.settings.staffShiftEndTime || '18:00',
+      lateDeductionPerDay: String(
+        s.lateDeductionPerDay !== undefined
+          ? s.lateDeductionPerDay
+          : db.settings.staffLateDeductionAmount ?? 100
+      ),
+      lateDeductionPerHour: String(s.lateDeductionPerHour ?? 0),
       assignedArea: s.assignedArea ?? '',
       commissionRate: String(s.commissionRate ?? 0),
       accountOpeningBonus: String(s.accountOpeningBonus ?? 0),
@@ -359,6 +383,10 @@ export const StaffPage: React.FC = () => {
       staffRoles: editForm.staffRoles.length > 0 ? editForm.staffRoles : ['Agent'],
       allowCollection: editForm.allowCollection,
       monthlySalary: Math.max(0, Number(editForm.monthlySalary) || 0),
+      shiftStartTime: editForm.shiftStartTime || undefined,
+      shiftEndTime: editForm.shiftEndTime || undefined,
+      lateDeductionPerDay: Math.max(0, Number(editForm.lateDeductionPerDay) || 0),
+      lateDeductionPerHour: Math.max(0, Number(editForm.lateDeductionPerHour) || 0),
       assignedArea: editForm.assignedArea.trim() || undefined,
       commissionRate: Math.max(0, Number(editForm.commissionRate) || 0),
       accountOpeningBonus: Math.max(0, Number(editForm.accountOpeningBonus) || 0),
@@ -720,6 +748,58 @@ export const StaffPage: React.FC = () => {
                   setAddForm((p) => ({ ...p, monthlySalary: e.target.value }))
                 }
                 placeholder="e.g. 15000"
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Check-In Time</label>
+              <input
+                type="time"
+                value={addForm.shiftStartTime}
+                onChange={(e) =>
+                  setAddForm((p) => ({ ...p, shiftStartTime: e.target.value }))
+                }
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Check-Out Time</label>
+              <input
+                type="time"
+                value={addForm.shiftEndTime}
+                onChange={(e) =>
+                  setAddForm((p) => ({ ...p, shiftEndTime: e.target.value }))
+                }
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Late Deduction / Day (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={addForm.lateDeductionPerDay}
+                onChange={(e) =>
+                  setAddForm((p) => ({ ...p, lateDeductionPerDay: e.target.value }))
+                }
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">
+                Late Deduction / Hour (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={addForm.lateDeductionPerHour}
+                onChange={(e) =>
+                  setAddForm((p) => ({ ...p, lateDeductionPerHour: e.target.value }))
+                }
                 className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
               />
             </div>
@@ -1188,6 +1268,52 @@ export const StaffPage: React.FC = () => {
               onChange={(e) => setEditForm((p) => ({ ...p, monthlySalary: e.target.value }))}
               className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
             />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Check-In Time</label>
+              <input
+                type="time"
+                value={editForm.shiftStartTime}
+                onChange={(e) => setEditForm((p) => ({ ...p, shiftStartTime: e.target.value }))}
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Check-Out Time</label>
+              <input
+                type="time"
+                value={editForm.shiftEndTime}
+                onChange={(e) => setEditForm((p) => ({ ...p, shiftEndTime: e.target.value }))}
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Deduction / Day (₹)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={editForm.lateDeductionPerDay}
+                onChange={(e) =>
+                  setEditForm((p) => ({ ...p, lateDeductionPerDay: e.target.value }))
+                }
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-[#172E47] mb-1">Deduction / Hour (₹)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={editForm.lateDeductionPerHour}
+                onChange={(e) =>
+                  setEditForm((p) => ({ ...p, lateDeductionPerHour: e.target.value }))
+                }
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+              />
+            </div>
           </div>
           <label className="flex items-center gap-2 px-3 py-2 bg-[#F8F6EF] border border-[#E2DAC6] rounded text-[#172E47]">
             <input

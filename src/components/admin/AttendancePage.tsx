@@ -30,7 +30,6 @@ import { formatStaffRoles } from '../../services/staffStats';
 import { Modal } from '../common/Modal';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 
-type ScanMode = 'auto' | 'checkin' | 'checkout';
 type AdminAttTab = 'daily' | 'salary';
 
 function isoToHHMM(iso?: string): string {
@@ -47,6 +46,7 @@ export const AttendancePage: React.FC = () => {
     upsertManualAttendance,
     deleteAttendanceRecord,
     updateStaffSalary,
+    updateAttendanceRecord,
     notify,
   } = useApp();
 
@@ -56,7 +56,6 @@ export const AttendancePage: React.FC = () => {
   const [selectedMonth, setSelectedMonth] = useState(() => today.slice(0, 7));
 
   // QR Scanner state
-  const [scanMode, setScanMode] = useState<ScanMode>('auto');
   const [scannerActive, setScannerActive] = useState(false);
   const [scannerError, setScannerError] = useState('');
   const [manualQrInput, setManualQrInput] = useState('');
@@ -88,6 +87,7 @@ export const AttendancePage: React.FC = () => {
   const [salaryInput, setSalaryInput] = useState('');
 
   const [printDoc, setPrintDoc] = useState<PrintPayload | null>(null);
+  const [deductionDrafts, setDeductionDrafts] = useState<Record<string, string>>({});
 
   const shiftStart = db.settings.staffShiftStartTime ?? '10:00';
   const shiftEnd = db.settings.staffShiftEndTime ?? '18:00';
@@ -123,7 +123,7 @@ export const AttendancePage: React.FC = () => {
   }, []);
 
   const handleScanText = (qrText: string) => {
-    const res = scanStaffAttendanceQR({ qrText, mode: scanMode });
+    const res = scanStaffAttendanceQR({ qrText, mode: 'auto' });
     if (!res.ok) {
       setLastScanResult({
         ok: false,
@@ -145,11 +145,16 @@ export const AttendancePage: React.FC = () => {
     } else {
       setLastScanResult({
         ok: true,
-        message: `${r.staffName} Checked Out`,
+        isLate: r.isEarlyCheckout,
+        message: `${r.staffName} Checked Out${r.isEarlyCheckout ? ' (EARLY)' : ''}`,
         detail: `Out: ${formatTimeExact(r.checkOutTime)} · Worked: ${formatDurationBetween(
           r.checkInTime,
           r.checkOutTime
-        )}`,
+        )}${
+          r.isEarlyCheckout
+            ? ` · Early by ${r.earlyCheckoutMinutes ?? 0}m`
+            : ''
+        }`,
       });
     }
   };
@@ -394,33 +399,11 @@ export const AttendancePage: React.FC = () => {
               Staff QR Attendance Scanner
             </h3>
             <p className="text-xs text-[#5C6B7C]">
-              Scan a staff member&apos;s QR code to mark Check-In or Check-Out (5-min lock after Check-In prevents accidental Check-Out)
+              1st scan marks Check-In · After 5 mins, scanning again automatically marks Check-Out
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded border border-[#D8D1C0] overflow-hidden text-xs">
-              {(
-                [
-                  ['auto', 'Auto (In→Out)'],
-                  ['checkin', 'Check-In'],
-                  ['checkout', 'Check-Out'],
-                ] as [ScanMode, string][]
-              ).map(([m, label]) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setScanMode(m)}
-                  className={`px-2.5 py-1.5 font-medium ${
-                    scanMode === m
-                      ? 'bg-[#172E47] text-white'
-                      : 'bg-white text-[#172E47] hover:bg-[#F8F6EF]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
             {scannerActive ? (
               <button
                 type="button"
@@ -622,22 +605,108 @@ export const AttendancePage: React.FC = () => {
                             {formatDurationBetween(r.checkInTime, r.checkOutTime)}
                           </td>
                           <td className="px-4 py-2.5 whitespace-nowrap">
-                            {r.isLate ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#FEF2F2] text-[#991B1B] border border-[#FECACA]">
-                                Late · {r.lateMinutes}m
+                            <select
+                              value={r.status}
+                              onChange={(e) => {
+                                const nextStatus = e.target
+                                  .value as StaffAttendanceRecord['status'];
+                                const perDay =
+                                  s?.lateDeductionPerDay !== undefined
+                                    ? s.lateDeductionPerDay
+                                    : defaultLateDeduction;
+                                updateAttendanceRecord(r.id, {
+                                  status: nextStatus,
+                                  isLate: nextStatus === 'Late',
+                                  isEarlyCheckout: nextStatus === 'Early Checkout',
+                                  lateDeduction:
+                                    nextStatus === 'Late'
+                                      ? r.lateDeduction > 0
+                                        ? r.lateDeduction
+                                        : perDay
+                                      : nextStatus === 'Present' ||
+                                        nextStatus === 'Early Checkout'
+                                      ? 0
+                                      : r.lateDeduction,
+                                });
+                              }}
+                              className={`px-2 py-1 rounded text-[11px] font-semibold border focus:outline-none ${
+                                r.status === 'Late'
+                                  ? 'bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]'
+                                  : r.status === 'Early Checkout'
+                                  ? 'bg-[#FFF7ED] text-[#9A3412] border-[#FED7AA]'
+                                  : r.status === 'Present'
+                                  ? 'bg-[#F0FDF4] text-[#166534] border-[#BBF7D0]'
+                                  : 'bg-[#F8F6EF] text-[#172E47] border-[#D8D1C0]'
+                              }`}
+                            >
+                              <option value="Present">On Time</option>
+                              <option value="Late">Late</option>
+                              <option value="Early Checkout">Early Checkout</option>
+                              <option value="Half Day">Half Day</option>
+                              <option value="Absent">Absent</option>
+                            </select>
+                            {r.isLate && r.lateMinutes > 0 && (
+                              <span className="ml-1.5 text-[10px] text-[#991B1B]">
+                                {r.lateMinutes}m late
                               </span>
-                            ) : (
-                              <StatusText status={r.status} />
+                            )}
+                            {r.isEarlyCheckout && (r.earlyCheckoutMinutes ?? 0) > 0 && (
+                              <span className="ml-1.5 text-[10px] text-[#9A3412]">
+                                {r.earlyCheckoutMinutes}m early
+                              </span>
                             )}
                           </td>
-                          <td className="px-4 py-2.5 text-right font-mono font-semibold whitespace-nowrap">
-                            {r.lateDeduction > 0 ? (
-                              <span className="text-[#991B1B]">
-                                −{formatINR(r.lateDeduction, true)}
-                              </span>
-                            ) : (
-                              <span className="text-[#5C6B7C]">—</span>
-                            )}
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <span className="text-[11px] text-[#5C6B7C]">₹</span>
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={
+                                  deductionDrafts[r.id] !== undefined
+                                    ? deductionDrafts[r.id]
+                                    : String(r.lateDeduction ?? 0)
+                                }
+                                onChange={(e) =>
+                                  setDeductionDrafts((prev) => ({
+                                    ...prev,
+                                    [r.id]: e.target.value,
+                                  }))
+                                }
+                                onBlur={() => {
+                                  const raw = deductionDrafts[r.id];
+                                  if (raw === undefined) return;
+                                  const nextVal = Math.max(0, Math.round((Number(raw) || 0) * 100) / 100);
+                                  setDeductionDrafts((prev) => {
+                                    const copy = { ...prev };
+                                    delete copy[r.id];
+                                    return copy;
+                                  });
+                                  if (nextVal !== (r.lateDeduction ?? 0)) {
+                                    updateAttendanceRecord(r.id, { lateDeduction: nextVal });
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    (e.target as HTMLInputElement).blur();
+                                  } else if (e.key === 'Escape') {
+                                    setDeductionDrafts((prev) => {
+                                      const copy = { ...prev };
+                                      delete copy[r.id];
+                                      return copy;
+                                    });
+                                    (e.target as HTMLInputElement).blur();
+                                  }
+                                }}
+                                aria-label={`Edit deduction for ${r.staffName}`}
+                                className={`w-20 px-2 py-1 text-right font-mono text-xs border rounded focus:outline-none focus:border-[#172E47] ${
+                                  (r.lateDeduction ?? 0) > 0
+                                    ? 'text-[#991B1B] font-semibold border-[#FECACA] bg-[#FEF2F2]/60'
+                                    : 'text-[#172E47] border-[#D8D1C0] bg-white'
+                                }`}
+                              />
+                            </div>
                           </td>
                           <td className="px-4 py-2.5 text-[#5C6B7C] whitespace-nowrap">
                             {r.markedBy}
