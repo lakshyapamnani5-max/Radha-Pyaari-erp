@@ -72,6 +72,7 @@ import {
   ensureRTDBOnline,
   fetchDatabaseFromRTDB,
   pushDatabaseToRTDB,
+  subscribeAttendanceFromRTDB,
   subscribeDatabaseFromRTDB,
   syncStaffAuthIndexToRTDB,
   updateDatabaseInRTDB,
@@ -475,6 +476,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // Local cache remains active
       });
   }, [firebaseUser, notify]);
+
+  // Realtime sync ONLY for staff attendance so QR scans show live on staff & admin screens
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let isFirstSnapshot = true;
+    const unsubscribe = subscribeAttendanceFromRTDB((remoteAttendance) => {
+      const prevAttendance = dbRef.current.attendance ?? [];
+      if (!isFirstSnapshot && session?.role === UserRole.Staff) {
+        const today = localDateISO();
+        const prevMine = prevAttendance.find(
+          (a) => a.staffId === session.userId && a.date === today
+        );
+        const nextMine = remoteAttendance.find(
+          (a) => a.staffId === session.userId && a.date === today
+        );
+        if (nextMine && (!prevMine?.checkInTime && nextMine.checkInTime)) {
+          notify(
+            nextMine.isLate
+              ? `Check-In marked LATE (${nextMine.lateMinutes}m · Deduction ₹${nextMine.lateDeduction}).`
+              : 'Check-In marked On Time!',
+            nextMine.isLate ? 'info' : 'success'
+          );
+        } else if (nextMine && (!prevMine?.checkOutTime && nextMine.checkOutTime)) {
+          notify('Check-Out marked!', 'success');
+        }
+      }
+      isFirstSnapshot = false;
+      const nextDb: AppDatabase = { ...dbRef.current, attendance: remoteAttendance };
+      dbRef.current = nextDb;
+      setDb(nextDb);
+      saveDatabase(nextDb);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [firebaseUser, session?.role, session?.userId, notify]);
 
   const commitDbAsync = useCallback(
     async (updater: (prev: AppDatabase) => AppDatabase): Promise<AppDatabase> => {

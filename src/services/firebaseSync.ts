@@ -165,6 +165,27 @@ export async function syncStaffAuthIndexToRTDB(staff: StaffMember[]): Promise<vo
   await set(indexRef, Object.keys(index).length > 0 ? index : null);
 }
 
+export function subscribeAttendanceFromRTDB(
+  onData: (attendance: StaffAttendanceRecord[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const attRef = ref(rtdb, `${RTDB_ROOT_PATH}/attendance`);
+  const unsubscribe = onValue(
+    attRef,
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onData([]);
+        return;
+      }
+      onData(toArray<StaffAttendanceRecord>(snapshot.val()));
+    },
+    (error) => {
+      onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
+  );
+  return unsubscribe;
+}
+
 export function subscribeDatabaseFromRTDB(
   onData: (db: AppDatabase | null) => void,
   onError: (err: Error) => void

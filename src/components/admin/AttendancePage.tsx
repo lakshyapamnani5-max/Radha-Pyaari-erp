@@ -93,10 +93,12 @@ export const AttendancePage: React.FC = () => {
   const graceMinutes = db.settings.staffLateGraceMinutes ?? 15;
   const defaultLateDeduction = db.settings.staffLateDeductionAmount ?? 100;
 
-  const stopScanner = async () => {
+  const stopScanner = async (isUnmount = false) => {
     const inst = scannerRef.current;
     scannerRef.current = null;
-    setScannerActive(false);
+    if (!isUnmount) {
+      setScannerActive(false);
+    }
     if (inst) {
       try {
         if (inst.isScanning) {
@@ -115,7 +117,7 @@ export const AttendancePage: React.FC = () => {
 
   useEffect(() => {
     return () => {
-      void stopScanner();
+      void stopScanner(true);
     };
   }, []);
 
@@ -421,7 +423,7 @@ export const AttendancePage: React.FC = () => {
             {scannerActive ? (
               <button
                 type="button"
-                onClick={stopScanner}
+                onClick={() => void stopScanner()}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[#991B1B] hover:bg-[#7F1D1D] rounded"
               >
                 <CameraOff className="w-3.5 h-3.5" />
@@ -443,15 +445,18 @@ export const AttendancePage: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           <div>
             <div
-              id="rp-staff-qr-reader"
-              className={`w-full rounded-md overflow-hidden border border-[#E2DAC6] bg-[#FAF6ED] ${
-                scannerActive ? 'min-h-[260px]' : 'min-h-[96px] flex items-center justify-center'
+              className={`relative w-full rounded-md overflow-hidden border border-[#E2DAC6] bg-[#FAF6ED] ${
+                scannerActive ? 'min-h-[260px]' : 'min-h-[96px]'
               }`}
             >
+              {/* Keep this container completely empty so html5-qrcode DOM mutations never clash with React */}
+              <div id="rp-staff-qr-reader" className="w-full" />
               {!scannerActive && (
-                <p className="text-xs text-[#5C6B7C] p-6 text-center">
-                  Click <strong>Start Scanner</strong> to open the camera QR scanner.
-                </p>
+                <div className="absolute inset-0 flex items-center justify-center p-6 text-center pointer-events-none">
+                  <p className="text-xs text-[#5C6B7C]">
+                    Click <strong>Start Scanner</strong> to open the camera QR scanner.
+                  </p>
+                </div>
               )}
             </div>
             {scannerError && (
