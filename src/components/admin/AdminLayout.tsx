@@ -22,6 +22,8 @@ import {
   BookOpen,
   ArrowLeft,
   Percent,
+  QrCode,
+  User,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { BrandLogo } from '../common/BrandLogo';
@@ -41,6 +43,7 @@ export type AdminSection =
   | 'transactions'
   | 'daywise-collection'
   | 'staff'
+  | 'attendance'
   | 'commissions'
   | 'loans'
   | 'closing'
@@ -54,7 +57,8 @@ export type AdminSection =
   | 'accounts-trial-balance'
   | 'accounts-balance-sheet'
   | 'reports'
-  | 'settings';
+  | 'settings'
+  | 'my-profile';
 
 const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string }> = {
   dashboard: { title: 'Dashboard', breadcrumb: 'Overview' },
@@ -72,6 +76,7 @@ const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string }> 
   transactions: { title: 'Transactions', breadcrumb: 'Transactions' },
   'daywise-collection': { title: 'Daywise Collection', breadcrumb: 'Daywise Collection' },
   staff: { title: 'Field Staff & Agents', breadcrumb: 'Staff' },
+  attendance: { title: 'Attendance & Salary', breadcrumb: 'Attendance & Salary' },
   commissions: { title: 'Commissions', breadcrumb: 'Commissions' },
   loans: { title: 'Loans', breadcrumb: 'Loans' },
   closing: { title: 'Closing Accounts', breadcrumb: 'Accounts / Closing Accounts' },
@@ -86,6 +91,7 @@ const SECTION_META: Record<AdminSection, { title: string; breadcrumb: string }> 
   'accounts-balance-sheet': { title: 'Balance Sheet', breadcrumb: 'Accounts / Balance Sheet' },
   reports: { title: 'Reports', breadcrumb: 'Reports' },
   settings: { title: 'Settings', breadcrumb: 'Settings' },
+  'my-profile': { title: 'My Profile, QR & Attendance', breadcrumb: 'Profile / QR & Attendance' },
 };
 
 interface AdminLayoutProps {
@@ -340,11 +346,33 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         {!isStaffMode && (
           <button
             type="button"
+            onClick={() => handleSelect('attendance')}
+            className={navItemClass(activeSection === 'attendance')}
+          >
+            <QrCode className="w-4 h-4 shrink-0" />
+            <span className="truncate">Attendance &amp; Salary</span>
+          </button>
+        )}
+
+        {!isStaffMode && (
+          <button
+            type="button"
             onClick={() => handleSelect('commissions')}
             className={navItemClass(activeSection === 'commissions')}
           >
             <Percent className="w-4 h-4 shrink-0" />
             <span className="truncate">Commissions</span>
+          </button>
+        )}
+
+        {isStaffMode && (
+          <button
+            type="button"
+            onClick={() => handleSelect('my-profile')}
+            className={navItemClass(activeSection === 'my-profile')}
+          >
+            <User className="w-4 h-4 shrink-0" />
+            <span className="truncate">Profile, QR &amp; Attendance</span>
           </button>
         )}
 

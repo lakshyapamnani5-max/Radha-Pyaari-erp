@@ -85,7 +85,10 @@ export interface StaffMember {
   mobile: string;
   email: string;
   authUid?: string;
-  staffRole?: 'Staff' | 'Agent';
+  staffRole?: 'Staff' | 'Agent' | 'Bank Staff';
+  staffRoles?: ('Staff' | 'Agent' | 'Bank Staff')[];
+  allowCollection?: boolean;
+  monthlySalary?: number;
   commissionRate: number; // % commission on collections
   accountOpeningBonus: number; // Flat INR bonus per account opened
   assignedArea?: string;
@@ -93,6 +96,23 @@ export interface StaffMember {
   status: StaffStatus;
   avatarColor: string;
   createdAt: string;
+}
+
+export interface StaffAttendanceRecord {
+  id: string;
+  staffId: string;
+  staffName: string;
+  date: string; // YYYY-MM-DD
+  checkInTime?: string; // ISO timestamp
+  checkOutTime?: string; // ISO timestamp
+  isLate: boolean;
+  lateMinutes: number;
+  lateDeduction: number;
+  status: 'Present' | 'Late' | 'Half Day' | 'Absent';
+  markedBy: 'QR Scanner' | 'Manual';
+  remarks?: string;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface MemberCredentials {
@@ -418,6 +438,10 @@ export interface AppSettings {
   rdInterestRate: number;
   rdPenaltyPerMissedMonth: number;
   loanPenaltyAmount?: number;
+  staffShiftStartTime?: string; // HH:mm (24h) e.g. '10:00'
+  staffShiftEndTime?: string; // HH:mm (24h) e.g. '18:00'
+  staffLateGraceMinutes?: number; // Grace minutes before late
+  staffLateDeductionAmount?: number; // Deduction per late check-in (INR)
   fdSchemes: FDScheme[];
   memberFormRequiredFields?: MemberFormRequiredConfig;
   ratesDisclaimer: string;
@@ -468,6 +492,7 @@ export interface AppDatabase {
   fdAccounts: FDAccount[];
   rdAccounts: RDAccount[];
   loans?: PersonalLoan[];
+  attendance?: StaffAttendanceRecord[];
   transactions: TransactionRecord[];
   accountingLedgers?: AccountingLedger[];
   accountingVouchers?: AccountingVoucher[];

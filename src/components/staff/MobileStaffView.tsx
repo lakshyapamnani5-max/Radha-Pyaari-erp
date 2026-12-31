@@ -13,19 +13,23 @@ import {
   ArrowUpRight,
   ArrowLeft,
   Calendar,
+  User,
+  QrCode,
+  Clock,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { AccountStatus, Member, PaymentMode, TransactionStatus, TransactionType } from '../../types';
 import { formatDate, formatINR, todayISO } from '../../services/format';
-import { computeStaffMetrics } from '../../services/staffStats';
+import { canStaffCollect, computeStaffMetrics, formatStaffRoles } from '../../services/staffStats';
 import { MemberAvatar, StatusText } from '../common/StatusText';
 import { ConfirmDialog, Modal } from '../common/Modal';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 import { AddMemberPage } from '../admin/AddMemberPage';
+import { SelfViewTab, StaffAttendanceSelfView } from './StaffAttendanceSelfView';
 
-type MobileStaffTab = 'customers' | 'collect' | 'collection' | 'add' | 'ledger';
+type MobileStaffTab = 'customers' | 'collect' | 'collection' | 'add' | 'ledger' | 'profile';
 
 export const MobileStaffView: React.FC = () => {
   const {
@@ -52,7 +56,9 @@ export const MobileStaffView: React.FC = () => {
     [fullDb, staffRecord]
   );
 
+  const hasCollectionAccess = canStaffCollect(staffRecord);
   const [tab, setTab] = useState<MobileStaffTab>('customers');
+  const [selfTab, setSelfTab] = useState<SelfViewTab>('attendance');
   const [homeFilter, setHomeFilter] = useState<'all' | 'unpaid' | 'ledger'>('all');
   const [collectionDate, setCollectionDate] = useState(todayISO());
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
@@ -189,6 +195,92 @@ export const MobileStaffView: React.FC = () => {
     notify('Signed out.', 'info');
     navigate('/login', { replace: true });
   };
+
+  // Attendance-only mobile view for Bank Staff without collection access
+  if (staffRecord && !hasCollectionAccess) {
+    return (
+      <div className="min-h-screen bg-[#FAF6ED] flex flex-col">
+        <header className="sticky top-0 z-20 bg-[#172E47] text-white px-4 pt-3 pb-3 flex items-center justify-between gap-2 shadow-sm">
+          <div className="min-w-0">
+            <h1 className="font-serif-heading text-base font-semibold leading-tight truncate">
+              Radha Pyaari Staff
+            </h1>
+            <p className="text-[11px] text-[#E2DAC6] truncate font-mono">
+              {staffRecord.fullName} ({staffRecord.id}) · {formatStaffRoles(staffRecord)}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {session?.impersonatedByAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  returnToAdmin();
+                  navigate('/admin', { replace: true });
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#8C6D2E] rounded-lg"
+              >
+                <ArrowLeft className="w-3 h-3" />
+                Admin
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setLogoutConfirmOpen(true)}
+              aria-label="Logout"
+              className="p-2 text-[#E5B8B8] hover:text-white rounded-lg"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto px-4 pt-4 pb-24">
+          <StaffAttendanceSelfView
+            staff={staffRecord}
+            activeTab={selfTab}
+            onTabChange={setSelfTab}
+            showInternalTabs={false}
+            onLogout={() => setLogoutConfirmOpen(true)}
+          />
+        </main>
+
+        <nav className="fixed bottom-3 left-3 right-3 z-30 bg-white/95 backdrop-blur border border-[#E2DAC6] rounded-full px-2 py-1.5 shadow-lg grid grid-cols-3 gap-1">
+          {(
+            [
+              ['attendance', 'Attendance', Clock],
+              ['qr', 'My QR', QrCode],
+              ['profile', 'Profile', User],
+            ] as [SelfViewTab, string, React.ComponentType<{ className?: string }>][]
+          ).map(([id, label, Icon]) => {
+            const active = selfTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSelfTab(id)}
+                className={`py-2 rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors ${
+                  active ? 'bg-[#C49A45] text-white' : 'text-[#172E47]'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <ConfirmDialog
+          open={logoutConfirmOpen}
+          onClose={() => setLogoutConfirmOpen(false)}
+          onConfirm={handleLogout}
+          title="Confirm Logout?"
+          description="Are you sure you want to sign out of the Staff Portal?"
+          confirmLabel="Logout"
+          destructive
+        />
+      </div>
+    );
+  }
 
   const openCollect = (target: NonNullable<typeof collectTarget>) => {
     setCollectTarget(target);
@@ -740,17 +832,24 @@ export const MobileStaffView: React.FC = () => {
             )}
           </div>
         )}
+        {tab === 'profile' && staffRecord && (
+          <StaffAttendanceSelfView
+            staff={staffRecord}
+            onLogout={() => setLogoutConfirmOpen(true)}
+          />
+        )}
       </main>
 
       {/* Bottom Pill Nav */}
-      <nav className="fixed bottom-3 left-2 right-2 z-30 bg-white/95 backdrop-blur border border-[#E2DAC6] rounded-full px-1.5 py-1.5 shadow-lg grid grid-cols-5 gap-0.5">
+      <nav className="fixed bottom-3 left-2 right-2 z-30 bg-white/95 backdrop-blur border border-[#E2DAC6] rounded-full px-1 py-1.5 shadow-lg grid grid-cols-6 gap-0.5">
         {(
           [
             ['customers', 'Customers', Users],
             ['collect', 'Collect', IndianRupee],
-            ['collection', 'Collection', Calendar],
+            ['collection', 'Daily', Calendar],
             ['add', 'Add', UserPlus],
             ['ledger', 'Ledger', FileText],
+            ['profile', 'Profile', User],
           ] as [MobileStaffTab, string, React.ComponentType<{ className?: string }>][]
         ).map(([id, label, Icon]) => {
           const active = tab === id;

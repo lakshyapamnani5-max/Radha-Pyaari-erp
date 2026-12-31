@@ -44,6 +44,45 @@ export function todayISO(): string {
   return new Date().toISOString().split('T')[0];
 }
 
+export function localDateISO(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatTimeExact(dateStr?: string): string {
+  if (!dateStr) return '—';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  });
+}
+
+export function formatShiftTime12h(hhmm?: string): string {
+  if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return hhmm || '—';
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${mStr} ${suffix}`;
+}
+
+export function formatDurationBetween(startIso?: string, endIso?: string): string {
+  if (!startIso || !endIso) return '—';
+  const s = new Date(startIso).getTime();
+  const e = new Date(endIso).getTime();
+  if (Number.isNaN(s) || Number.isNaN(e) || e <= s) return '—';
+  const totalMins = Math.round((e - s) / 60000);
+  const hrs = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+}
+
 export function addMonthsISO(startDate: string, months: number): string {
   const d = new Date(startDate);
   if (Number.isNaN(d.getTime())) return startDate;

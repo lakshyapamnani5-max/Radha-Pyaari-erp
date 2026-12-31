@@ -125,6 +125,10 @@ export function createDefaultSettings(): AppSettings {
     rdInterestRate: 7.25,
     rdPenaltyPerMissedMonth: 50,
     loanPenaltyAmount: 100,
+    staffShiftStartTime: '10:00',
+    staffShiftEndTime: '18:00',
+    staffLateGraceMinutes: 15,
+    staffLateDeductionAmount: 100,
     fdSchemes: [
       { id: 'fd-6m', name: 'Short-Term (6 Months)', tenureMonths: 6, rate: 6.0 },
       { id: 'fd-12m', name: 'Annual Regular (12 Months)', tenureMonths: 12, rate: 7.25 },
@@ -167,6 +171,7 @@ export function createEmptyDatabase(): AppDatabase {
     fdAccounts: [],
     rdAccounts: [],
     loans: [],
+    attendance: [],
     transactions: [],
     accountingLedgers: createDefaultLedgers(),
     accountingVouchers: [],
@@ -207,6 +212,7 @@ export function loadDatabase(): AppDatabase {
       ...parsed,
       staff: Array.isArray(parsed.staff) ? parsed.staff : [],
       loans: Array.isArray(parsed.loans) ? parsed.loans : [],
+      attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
       accountingLedgers:
         Array.isArray(parsed.accountingLedgers) && parsed.accountingLedgers.length > 0
           ? parsed.accountingLedgers

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { StaffMember, StaffStatus, TransactionStatus } from '../../types';
-import { computeStaffMetrics } from '../../services/staffStats';
+import { computeStaffMetrics, formatStaffRoles, getStaffRoles } from '../../services/staffStats';
 import { exportToCSV, formatDate, formatDateTime, formatINR, todayISO } from '../../services/format';
 import { MemberAvatar, StatusText } from '../common/StatusText';
 import { ConfirmDialog, Modal, PasswordConfirmDialog } from '../common/Modal';
@@ -40,7 +40,10 @@ export const StaffPage: React.FC = () => {
     email: '',
     password: '',
     confirmPassword: '',
-    staffRole: 'Agent' as 'Staff' | 'Agent',
+    staffRole: 'Agent' as 'Staff' | 'Agent' | 'Bank Staff',
+    staffRoles: ['Agent'] as ('Staff' | 'Agent' | 'Bank Staff')[],
+    allowCollection: true,
+    monthlySalary: '0',
     assignedArea: '',
     commissionRate: '2',
     accountOpeningBonus: '50',
@@ -58,7 +61,10 @@ export const StaffPage: React.FC = () => {
   const [editForm, setEditForm] = useState({
     fullName: '',
     mobile: '',
-    staffRole: 'Agent' as 'Staff' | 'Agent',
+    staffRole: 'Agent' as 'Staff' | 'Agent' | 'Bank Staff',
+    staffRoles: ['Agent'] as ('Staff' | 'Agent' | 'Bank Staff')[],
+    allowCollection: true,
+    monthlySalary: '0',
     assignedArea: '',
     commissionRate: '2',
     accountOpeningBonus: '50',
@@ -281,7 +287,10 @@ export const StaffPage: React.FC = () => {
           fullName: addForm.fullName.trim(),
           mobile: addForm.mobile.trim(),
           email: addForm.email.trim().toLowerCase(),
-          staffRole: addForm.staffRole,
+          staffRole: addForm.staffRoles[0] ?? addForm.staffRole,
+          staffRoles: addForm.staffRoles.length > 0 ? addForm.staffRoles : ['Agent'],
+          allowCollection: addForm.allowCollection,
+          monthlySalary: Math.max(0, Number(addForm.monthlySalary) || 0),
           assignedArea: addForm.assignedArea.trim() || undefined,
           commissionRate: Math.max(0, Number(addForm.commissionRate) || 0),
           accountOpeningBonus: Math.max(0, Number(addForm.accountOpeningBonus) || 0),
@@ -304,6 +313,9 @@ export const StaffPage: React.FC = () => {
         password: '',
         confirmPassword: '',
         staffRole: 'Agent',
+        staffRoles: ['Agent'],
+        allowCollection: true,
+        monthlySalary: '0',
         assignedArea: '',
         commissionRate: '2',
         accountOpeningBonus: '50',
@@ -321,6 +333,12 @@ export const StaffPage: React.FC = () => {
       fullName: s.fullName,
       mobile: s.mobile,
       staffRole: s.staffRole ?? 'Agent',
+      staffRoles: getStaffRoles(s),
+      allowCollection:
+        s.allowCollection !== undefined
+          ? s.allowCollection
+          : getStaffRoles(s).some((r) => r === 'Agent' || r === 'Staff'),
+      monthlySalary: String(s.monthlySalary ?? 0),
       assignedArea: s.assignedArea ?? '',
       commissionRate: String(s.commissionRate ?? 0),
       accountOpeningBonus: String(s.accountOpeningBonus ?? 0),
@@ -337,7 +355,10 @@ export const StaffPage: React.FC = () => {
     updateStaff(editStaff.id, {
       fullName: editForm.fullName.trim(),
       mobile: editForm.mobile.trim(),
-      staffRole: editForm.staffRole,
+      staffRole: editForm.staffRoles[0] ?? editForm.staffRole,
+      staffRoles: editForm.staffRoles.length > 0 ? editForm.staffRoles : ['Agent'],
+      allowCollection: editForm.allowCollection,
+      monthlySalary: Math.max(0, Number(editForm.monthlySalary) || 0),
       assignedArea: editForm.assignedArea.trim() || undefined,
       commissionRate: Math.max(0, Number(editForm.commissionRate) || 0),
       accountOpeningBonus: Math.max(0, Number(editForm.accountOpeningBonus) || 0),
@@ -479,7 +500,7 @@ export const StaffPage: React.FC = () => {
                         <div>
                           <p className="font-medium text-[#172E47]">{s.fullName}</p>
                           <p className="text-[11px] text-[#5C6B7C]">
-                            {s.staffRole || 'Agent'} · {s.assignedArea || 'All Areas'}
+                            {formatStaffRoles(s)} · {s.assignedArea || 'All Areas'}
                           </p>
                         </div>
                       </div>
@@ -640,18 +661,80 @@ export const StaffPage: React.FC = () => {
                 className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47]"
               />
             </div>
+            <div className="sm:col-span-2">
+              <label className="block font-medium text-[#172E47] mb-1.5">
+                Roles (select one or multiple) *
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    ['Agent', 'Field Agent'],
+                    ['Staff', 'Office Staff'],
+                    ['Bank Staff', 'Bank Staff (QR)'],
+                  ] as ['Staff' | 'Agent' | 'Bank Staff', string][]
+                ).map(([roleKey, roleLabel]) => {
+                  const checked = addForm.staffRoles.includes(roleKey);
+                  return (
+                    <label
+                      key={roleKey}
+                      className={`flex items-center gap-2 px-3 py-2 border rounded cursor-pointer transition-colors ${
+                        checked
+                          ? 'bg-[#FAF6ED] border-[#B99A55] text-[#172E47] font-medium'
+                          : 'bg-white border-[#D8D1C0] text-[#5C6B7C]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const next = checked
+                            ? addForm.staffRoles.filter((r) => r !== roleKey)
+                            : [...addForm.staffRoles, roleKey];
+                          const ensured = next.length > 0 ? next : [roleKey];
+                          setAddForm((p) => ({
+                            ...p,
+                            staffRoles: ensured,
+                            staffRole: ensured[0],
+                            allowCollection: ensured.some(
+                              (r) => r === 'Agent' || r === 'Staff'
+                            ),
+                          }));
+                        }}
+                      />
+                      <span>{roleLabel}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
             <div>
-              <label className="block font-medium text-[#172E47] mb-1">Account Type *</label>
-              <select
-                value={addForm.staffRole}
+              <label className="block font-medium text-[#172E47] mb-1">
+                Monthly Salary (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={addForm.monthlySalary}
                 onChange={(e) =>
-                  setAddForm((p) => ({ ...p, staffRole: e.target.value as 'Staff' | 'Agent' }))
+                  setAddForm((p) => ({ ...p, monthlySalary: e.target.value }))
                 }
-                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] bg-white"
-              >
-                <option value="Staff">Staff</option>
-                <option value="Agent">Agent</option>
-              </select>
+                placeholder="e.g. 15000"
+                className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+              />
+            </div>
+            <div className="sm:col-span-2 flex items-center gap-2 px-3 py-2 bg-[#F8F6EF] border border-[#E2DAC6] rounded">
+              <input
+                id="add-staff-allow-collection"
+                type="checkbox"
+                checked={addForm.allowCollection}
+                onChange={(e) =>
+                  setAddForm((p) => ({ ...p, allowCollection: e.target.checked }))
+                }
+              />
+              <label htmlFor="add-staff-allow-collection" className="text-[#172E47]">
+                Allow money collection &amp; member/account tabs (disable for attendance-only staff)
+              </label>
             </div>
             <div>
               <label className="block font-medium text-[#172E47] mb-1">Assigned Area</label>
@@ -1049,6 +1132,73 @@ export const StaffPage: React.FC = () => {
               className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
             />
           </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1.5">
+              Roles (select one or multiple)
+            </label>
+            <div className="space-y-1.5">
+              {(
+                [
+                  ['Agent', 'Field Agent'],
+                  ['Staff', 'Office Staff'],
+                  ['Bank Staff', 'Bank Staff (QR Attendance)'],
+                ] as ['Staff' | 'Agent' | 'Bank Staff', string][]
+              ).map(([roleKey, roleLabel]) => {
+                const checked = editForm.staffRoles.includes(roleKey);
+                return (
+                  <label
+                    key={roleKey}
+                    className={`flex items-center gap-2 px-3 py-1.5 border rounded cursor-pointer ${
+                      checked
+                        ? 'bg-[#FAF6ED] border-[#B99A55] text-[#172E47] font-medium'
+                        : 'bg-white border-[#D8D1C0] text-[#5C6B7C]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => {
+                        const next = checked
+                          ? editForm.staffRoles.filter((r) => r !== roleKey)
+                          : [...editForm.staffRoles, roleKey];
+                        const ensured = next.length > 0 ? next : [roleKey];
+                        setEditForm((p) => ({
+                          ...p,
+                          staffRoles: ensured,
+                          staffRole: ensured[0],
+                          allowCollection: ensured.some(
+                            (r) => r === 'Agent' || r === 'Staff'
+                          ),
+                        }));
+                      }}
+                    />
+                    <span>{roleLabel}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <label className="block font-medium text-[#172E47] mb-1">Monthly Salary (₹)</label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={editForm.monthlySalary}
+              onChange={(e) => setEditForm((p) => ({ ...p, monthlySalary: e.target.value }))}
+              className="w-full px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] font-mono"
+            />
+          </div>
+          <label className="flex items-center gap-2 px-3 py-2 bg-[#F8F6EF] border border-[#E2DAC6] rounded text-[#172E47]">
+            <input
+              type="checkbox"
+              checked={editForm.allowCollection}
+              onChange={(e) =>
+                setEditForm((p) => ({ ...p, allowCollection: e.target.checked }))
+              }
+            />
+            <span>Allow money collection &amp; member/account tabs</span>
+          </label>
           <div>
             <label className="block font-medium text-[#172E47] mb-1">Assigned Area</label>
             <input

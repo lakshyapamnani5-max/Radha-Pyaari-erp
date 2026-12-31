@@ -23,6 +23,7 @@ import {
   RDAccount,
   SavingsAccount,
   SavingsInterestCreditRecord,
+  StaffAttendanceRecord,
   StaffMember,
   StaffStatus,
   TransactionRecord,
@@ -47,7 +48,7 @@ import {
   saveDatabase,
   saveSession,
 } from '../services/storage';
-import { addMonthsISO, calculateLienEndDate, formatLienTenure, todayISO } from '../services/format';
+import { addMonthsISO, calculateLienEndDate, formatLienTenure, localDateISO, todayISO } from '../services/format';
 import { computeMonthlyClosingMap } from '../services/savingsInterest';
 import {
   onAuthStateChanged,
@@ -127,6 +128,35 @@ interface AppContextValue {
   deleteStaff: (staffId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
   assignMembersToStaff: (staffId: string, memberIds: string[]) => void;
   getStaffById: (id: string) => StaffMember | undefined;
+
+  // Attendance & Salary
+  scanStaffAttendanceQR: (input: {
+    qrText: string;
+    mode?: 'auto' | 'checkin' | 'checkout';
+  }) => {
+    ok: boolean;
+    action?: 'checkin' | 'checkout';
+    record?: StaffAttendanceRecord;
+    staff?: StaffMember;
+    error?: string;
+  };
+  upsertManualAttendance: (input: {
+    staffId: string;
+    date: string;
+    checkInHHMM?: string;
+    checkOutHHMM?: string;
+    isLate?: boolean;
+    lateMinutes?: number;
+    lateDeduction?: number;
+    status?: StaffAttendanceRecord['status'];
+    remarks?: string;
+  }) => { ok: boolean; record?: StaffAttendanceRecord; error?: string };
+  updateAttendanceRecord: (
+    recordId: string,
+    updates: Partial<StaffAttendanceRecord>
+  ) => void;
+  deleteAttendanceRecord: (recordId: string) => void;
+  updateStaffSalary: (staffId: string, monthlySalary: number) => void;
 
   // Members
   registerMember: (
@@ -3667,6 +3697,276 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notify('All records have been cleared.', 'info');
   }, [commitDb, notify]);
 
+  // ATTENDANCE & SALARY
+  const parseShiftMinutes = (hhmm?: string, fallback = 600): number => {
+    if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return fallback;
+    const [h, m] = hhmm.split(':').map(Number);
+    return h * 60 + m;
+  };
+
+  const parseStaffQrPayload = (rawText: string): string => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return '';
+    if (trimmed.toUpperCase().startsWith('RP-ATT:')) {
+      return trimmed.slice(7).trim();
+    }
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed) as { staffId?: string };
+        if (parsed.staffId) return String(parsed.staffId).trim();
+      } catch {
+        // ignore JSON parse errors
+      }
+    }
+    return trimmed;
+  };
+
+  const scanStaffAttendanceQR = useCallback(
+    (input: { qrText: string; mode?: 'auto' | 'checkin' | 'checkout' }) => {
+      if (session?.role !== UserRole.Admin) {
+        return { ok: false, error: 'Only Admin can scan attendance QR codes.' };
+      }
+      const parsedId = parseStaffQrPayload(input.qrText);
+      const staffMember = dbRef.current.staff.find(
+        (s) => s.id.toLowerCase() === parsedId.toLowerCase()
+      );
+      if (!staffMember) {
+        return { ok: false, error: `Invalid QR code (${parsedId || 'empty'}). Staff not found.` };
+      }
+      if (staffMember.status !== StaffStatus.Active) {
+        return { ok: false, error: `${staffMember.fullName} (${staffMember.id}) is Inactive.` };
+      }
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const today = localDateISO(now);
+      const mode = input.mode ?? 'auto';
+      const existingList = dbRef.current.attendance ?? [];
+      const existing = existingList.find(
+        (a) => a.staffId === staffMember.id && a.date === today
+      );
+
+      if (mode === 'checkin' && existing?.checkInTime) {
+        return {
+          ok: false,
+          error: `${staffMember.fullName} already checked in today.`,
+        };
+      }
+      if (mode === 'checkout' && !existing?.checkInTime) {
+        return {
+          ok: false,
+          error: `${staffMember.fullName} has not checked in today yet.`,
+        };
+      }
+
+      if (!existing || !existing.checkInTime) {
+        const shiftStartMins = parseShiftMinutes(dbRef.current.settings.staffShiftStartTime, 10 * 60);
+        const graceMins = Math.max(0, Number(dbRef.current.settings.staffLateGraceMinutes ?? 15));
+        const nowMins = now.getHours() * 60 + now.getMinutes();
+        const isLate = nowMins > shiftStartMins + graceMins;
+        const lateMinutes = isLate ? Math.max(1, nowMins - shiftStartMins) : 0;
+        const lateDeduction = isLate
+          ? Math.max(0, Number(dbRef.current.settings.staffLateDeductionAmount ?? 100))
+          : 0;
+
+        const record: StaffAttendanceRecord = {
+          id: existing?.id ?? `att-${staffMember.id}-${today}`,
+          staffId: staffMember.id,
+          staffName: staffMember.fullName,
+          date: today,
+          checkInTime: nowIso,
+          isLate,
+          lateMinutes,
+          lateDeduction,
+          status: isLate ? 'Late' : 'Present',
+          markedBy: 'QR Scanner',
+          createdAt: existing?.createdAt ?? nowIso,
+          updatedAt: nowIso,
+        };
+
+        commitDb((prev) => {
+          const list = prev.attendance ?? [];
+          const has = list.some((a) => a.staffId === staffMember.id && a.date === today);
+          return {
+            ...prev,
+            attendance: has
+              ? list.map((a) =>
+                  a.staffId === staffMember.id && a.date === today ? record : a
+                )
+              : [record, ...list],
+          };
+        });
+
+        notify(
+          isLate
+            ? `${staffMember.fullName} checked in LATE (${lateMinutes}m · Deduction ₹${lateDeduction}).`
+            : `${staffMember.fullName} checked in On Time.`
+        );
+        return { ok: true, action: 'checkin' as const, record, staff: staffMember };
+      }
+
+      if (!existing.checkOutTime) {
+        const LOCK_DURATION_MS = 5 * 60 * 1000;
+        const elapsedMs = now.getTime() - new Date(existing.checkInTime).getTime();
+        if (elapsedMs >= 0 && elapsedMs < LOCK_DURATION_MS) {
+          const remainingSec = Math.ceil((LOCK_DURATION_MS - elapsedMs) / 1000);
+          const mins = Math.floor(remainingSec / 60);
+          const secs = remainingSec % 60;
+          const waitText = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+          return {
+            ok: false,
+            error: `QR locked for ${staffMember.fullName}. Check-In already marked — wait ${waitText} before Check-Out.`,
+          };
+        }
+        const updatedRecord: StaffAttendanceRecord = {
+          ...existing,
+          checkOutTime: nowIso,
+          updatedAt: nowIso,
+        };
+        commitDb((prev) => ({
+          ...prev,
+          attendance: (prev.attendance ?? []).map((a) =>
+            a.id === existing.id ? updatedRecord : a
+          ),
+        }));
+        notify(`${staffMember.fullName} checked out.`);
+        return { ok: true, action: 'checkout' as const, record: updatedRecord, staff: staffMember };
+      }
+
+      return {
+        ok: false,
+        error: `${staffMember.fullName} already completed Check-In and Check-Out today.`,
+      };
+    },
+    [session, commitDb, notify]
+  );
+
+  const upsertManualAttendance = useCallback(
+    (input: {
+      staffId: string;
+      date: string;
+      checkInHHMM?: string;
+      checkOutHHMM?: string;
+      isLate?: boolean;
+      lateMinutes?: number;
+      lateDeduction?: number;
+      status?: StaffAttendanceRecord['status'];
+      remarks?: string;
+    }) => {
+      if (session?.role !== UserRole.Admin) {
+        return { ok: false, error: 'Only Admin can modify attendance.' };
+      }
+      const staffMember = dbRef.current.staff.find((s) => s.id === input.staffId);
+      if (!staffMember) return { ok: false, error: 'Staff not found.' };
+      if (!input.date) return { ok: false, error: 'Select a valid date.' };
+
+      const toLocalIso = (dateStr: string, hhmm?: string): string | undefined => {
+        if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return undefined;
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const [hh, mm] = hhmm.split(':').map(Number);
+        return new Date(y, m - 1, d, hh, mm, 0).toISOString();
+      };
+
+      const checkInIso = toLocalIso(input.date, input.checkInHHMM);
+      const checkOutIso = toLocalIso(input.date, input.checkOutHHMM);
+      const shiftStartMins = parseShiftMinutes(dbRef.current.settings.staffShiftStartTime, 10 * 60);
+      const graceMins = Math.max(0, Number(dbRef.current.settings.staffLateGraceMinutes ?? 15));
+
+      let computedLate = input.isLate;
+      let computedLateMins = input.lateMinutes ?? 0;
+      if (computedLate === undefined && input.checkInHHMM && /^\d{2}:\d{2}$/.test(input.checkInHHMM)) {
+        const inMins = parseShiftMinutes(input.checkInHHMM, 0);
+        computedLate = inMins > shiftStartMins + graceMins;
+        computedLateMins = computedLate ? Math.max(1, inMins - shiftStartMins) : 0;
+      }
+      const isLate = Boolean(computedLate);
+      const lateDeduction =
+        input.lateDeduction !== undefined
+          ? Math.max(0, Number(input.lateDeduction) || 0)
+          : isLate
+          ? Math.max(0, Number(dbRef.current.settings.staffLateDeductionAmount ?? 100))
+          : 0;
+
+      const existing = (dbRef.current.attendance ?? []).find(
+        (a) => a.staffId === staffMember.id && a.date === input.date
+      );
+      const nowIso = new Date().toISOString();
+      const record: StaffAttendanceRecord = {
+        id: existing?.id ?? `att-${staffMember.id}-${input.date}`,
+        staffId: staffMember.id,
+        staffName: staffMember.fullName,
+        date: input.date,
+        checkInTime: checkInIso ?? existing?.checkInTime,
+        checkOutTime: checkOutIso ?? existing?.checkOutTime,
+        isLate,
+        lateMinutes: computedLateMins,
+        lateDeduction,
+        status: input.status ?? (isLate ? 'Late' : 'Present'),
+        markedBy: 'Manual',
+        remarks: input.remarks?.trim() || undefined,
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso,
+      };
+
+      commitDb((prev) => {
+        const list = prev.attendance ?? [];
+        const has = list.some((a) => a.staffId === staffMember.id && a.date === input.date);
+        return {
+          ...prev,
+          attendance: has
+            ? list.map((a) =>
+                a.staffId === staffMember.id && a.date === input.date ? record : a
+              )
+            : [record, ...list],
+        };
+      });
+
+      notify(`Attendance saved for ${staffMember.fullName} (${input.date}).`);
+      return { ok: true, record };
+    },
+    [session, commitDb, notify]
+  );
+
+  const updateAttendanceRecord = useCallback(
+    (recordId: string, updates: Partial<StaffAttendanceRecord>) => {
+      commitDb((prev) => ({
+        ...prev,
+        attendance: (prev.attendance ?? []).map((a) =>
+          a.id === recordId
+            ? { ...a, ...updates, updatedAt: new Date().toISOString() }
+            : a
+        ),
+      }));
+      notify('Attendance record updated.');
+    },
+    [commitDb, notify]
+  );
+
+  const deleteAttendanceRecord = useCallback(
+    (recordId: string) => {
+      commitDb((prev) => ({
+        ...prev,
+        attendance: (prev.attendance ?? []).filter((a) => a.id !== recordId),
+      }));
+      notify('Attendance record removed.', 'info');
+    },
+    [commitDb, notify]
+  );
+
+  const updateStaffSalary = useCallback(
+    (staffId: string, monthlySalary: number) => {
+      const cleanSalary = Math.max(0, Math.round((Number(monthlySalary) || 0) * 100) / 100);
+      commitDb((prev) => ({
+        ...prev,
+        staff: prev.staff.map((s) =>
+          s.id === staffId ? { ...s, monthlySalary: cleanSalary } : s
+        ),
+      }));
+      notify('Staff monthly salary updated.');
+    },
+    [commitDb, notify]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -3689,6 +3989,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteStaff,
         assignMembersToStaff,
         getStaffById,
+        scanStaffAttendanceQR,
+        upsertManualAttendance,
+        updateAttendanceRecord,
+        deleteAttendanceRecord,
+        updateStaffSalary,
         registerMember,
         updateMember,
         updateMemberPassword,

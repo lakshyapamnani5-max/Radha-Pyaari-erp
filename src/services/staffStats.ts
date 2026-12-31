@@ -27,6 +27,25 @@ export interface StaffMetrics {
   totalCommission: number;
 }
 
+export function getStaffRoles(staff?: StaffMember | null): ('Staff' | 'Agent' | 'Bank Staff')[] {
+  if (!staff) return ['Agent'];
+  if (Array.isArray(staff.staffRoles) && staff.staffRoles.length > 0) {
+    return staff.staffRoles;
+  }
+  return [staff.staffRole ?? 'Agent'];
+}
+
+export function formatStaffRoles(staff?: StaffMember | null): string {
+  return getStaffRoles(staff).join(' + ');
+}
+
+export function canStaffCollect(staff?: StaffMember | null): boolean {
+  if (!staff) return true;
+  if (staff.allowCollection !== undefined) return staff.allowCollection;
+  const roles = getStaffRoles(staff);
+  return roles.some((r) => r === 'Agent' || r === 'Staff');
+}
+
 export function computeStaffMetrics(db: AppDatabase, staff: StaffMember): StaffMetrics {
   const today = todayISO();
   const memberName = (id: string) =>

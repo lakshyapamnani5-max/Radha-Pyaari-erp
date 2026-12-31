@@ -36,6 +36,10 @@ export const SettingsPage: React.FC = () => {
     rdInterestRate: String(db.settings.rdInterestRate),
     rdPenaltyPerMissedMonth: String(db.settings.rdPenaltyPerMissedMonth),
     loanPenaltyAmount: String(db.settings.loanPenaltyAmount ?? 100),
+    staffShiftStartTime: db.settings.staffShiftStartTime ?? '10:00',
+    staffShiftEndTime: db.settings.staffShiftEndTime ?? '18:00',
+    staffLateGraceMinutes: String(db.settings.staffLateGraceMinutes ?? 15),
+    staffLateDeductionAmount: String(db.settings.staffLateDeductionAmount ?? 100),
   });
 
   const [schemes, setSchemes] = useState(db.settings.fdSchemes);
@@ -60,6 +64,10 @@ export const SettingsPage: React.FC = () => {
       rdInterestRate: Number(form.rdInterestRate) || 0,
       rdPenaltyPerMissedMonth: Number(form.rdPenaltyPerMissedMonth) || 0,
       loanPenaltyAmount: Math.max(0, Number(form.loanPenaltyAmount) || 0),
+      staffShiftStartTime: form.staffShiftStartTime || '10:00',
+      staffShiftEndTime: form.staffShiftEndTime || '18:00',
+      staffLateGraceMinutes: Math.max(0, Number(form.staffLateGraceMinutes) || 0),
+      staffLateDeductionAmount: Math.max(0, Number(form.staffLateDeductionAmount) || 0),
       fdSchemes: schemes,
       memberFormRequiredFields: reqFields,
     });
@@ -255,6 +263,61 @@ export const SettingsPage: React.FC = () => {
               <p className="text-[10px] text-[#5C6B7C] mt-0.5">
                 One-click penalty amount for missed loan EMIs on Dashboard.
               </p>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-[#EFECE4]">
+            <p className="font-medium text-[#172E47] mb-2">
+              Staff Attendance &amp; Late Deduction Rules
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div>
+                <label className="block font-medium text-[#172E47] mb-1">Shift Start Time</label>
+                <input
+                  type="time"
+                  value={form.staffShiftStartTime}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, staffShiftStartTime: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-[#172E47] mb-1">Shift End Time</label>
+                <input
+                  type="time"
+                  value={form.staffShiftEndTime}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, staffShiftEndTime: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-[#172E47] mb-1">Late Grace (min)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={form.staffLateGraceMinutes}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, staffLateGraceMinutes: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-[#172E47] mb-1">Late Deduction (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={form.staffLateDeductionAmount}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, staffLateDeductionAmount: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 font-mono border border-[#D8D1C0] rounded"
+                />
+              </div>
             </div>
           </div>
 
