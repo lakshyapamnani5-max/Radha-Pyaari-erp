@@ -26,6 +26,7 @@ import {
   localDateISO,
 } from '../../services/format';
 import { MemberAvatar, StatusText } from '../common/StatusText';
+import { formatStaffRoles } from '../../services/staffStats';
 import { Modal } from '../common/Modal';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
 
@@ -475,19 +476,27 @@ export const AttendancePage: React.FC = () => {
               className="space-y-2"
             >
               <label className="block font-medium text-[#172E47]">
-                Quick Staff ID / QR Fallback
+                Quick Staff Select (QR Fallback)
               </label>
               <div className="flex gap-2">
-                <input
-                  type="text"
+                <select
                   value={manualQrInput}
                   onChange={(e) => setManualQrInput(e.target.value)}
-                  placeholder="e.g. RP-STF-101 or RP-ATT:RP-STF-101"
-                  className="flex-1 px-3 py-2 font-mono border border-[#D8D1C0] rounded text-[#172E47]"
-                />
+                  className="flex-1 px-3 py-2 border border-[#D8D1C0] rounded text-[#172E47] bg-white"
+                >
+                  <option value="">Select staff member…</option>
+                  {db.staff
+                    .filter((s) => s.status === StaffStatus.Active)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.fullName} ({s.id} · {formatStaffRoles(s)})
+                      </option>
+                    ))}
+                </select>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#8C6D2E] hover:bg-[#7A5E26] text-white font-medium rounded whitespace-nowrap"
+                  disabled={!manualQrInput}
+                  className="px-4 py-2 bg-[#8C6D2E] hover:bg-[#7A5E26] text-white font-medium rounded whitespace-nowrap disabled:opacity-60"
                 >
                   Mark
                 </button>
