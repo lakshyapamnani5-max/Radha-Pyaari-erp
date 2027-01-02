@@ -23,6 +23,7 @@ import {
   RDAccount,
   SavingsAccount,
   SavingsInterestCreditRecord,
+  StaffAttendanceRecord,
   StaffMember,
   StaffStatus,
   TransactionRecord,
@@ -326,6 +327,12 @@ interface AppContextValue {
     remarks?: string;
   }) => { ok: boolean; error?: string };
   deletePersonalLoan: (loanId: string, adminPassword: string) => Promise<{ ok: boolean; error?: string }>;
+  markStaffAttendance: (qrOrStaffId: string) => {
+    ok: boolean;
+    error?: string;
+    record?: StaffAttendanceRecord;
+    alreadyMarked?: boolean;
+  };
 
   // Transactions
   reverseTransaction: (transactionId: string, reason: string) => { ok: boolean; error?: string; reversal?: TransactionRecord };
@@ -3490,6 +3497,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [commitDb, notify, session]
   );
 
+  const markStaffAttendance = useCallback(
+    (qrOrStaffId: string) => {
+      const raw = (qrOrStaffId || '').trim();
+      const staffId = raw.startsWith('RP-ATTENDANCE:')
+        ? raw.replace('RP-ATTENDANCE:', '').trim()
+        : raw;
+      if (!staffId) {
+        return { ok: false, error: 'Empty QR code or Staff ID.' };
+      }
+      const staff = dbRef.current.staff.find(
+        (s) => s.id.toLowerCase() === staffId.toLowerCase()
+      );
+      if (!staff) {
+        return { ok: false, error: `Staff/Agent "${staffId}" not found.` };
+      }
+      const today = todayISO();
+      const existing = (dbRef.current.attendance ?? []).find(
+        (a) => a.staffId === staff.id && a.date === today
+      );
+      if (existing) {
+        return { ok: true, alreadyMarked: true, record: existing };
+      }
+      const record: StaffAttendanceRecord = {
+        id: `att-${Date.now()}`,
+        staffId: staff.id,
+        staffName: staff.fullName,
+        staffRole: staff.staffRole,
+        date: today,
+        checkInTime: new Date().toISOString(),
+        status: 'Present',
+        scannedBy: session?.name ?? 'Attendance Scanner',
+      };
+      commitDb((prev) => ({
+        ...prev,
+        attendance: [record, ...(prev.attendance ?? [])],
+      }));
+      notify(`Attendance marked for ${staff.fullName} (${staff.id}).`);
+      return { ok: true, record };
+    },
+    [commitDb, notify, session]
+  );
+
   const deletePersonalLoan = useCallback(
     async (loanId: string, adminPassword: string) => {
       const check = await verifyAdminPassword(adminPassword);
@@ -3729,6 +3778,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         collectLoanEMI,
         addLoanPenalty,
         deletePersonalLoan,
+        markStaffAttendance,
         reverseTransaction,
         updateSettings,
         clearAllTransactions,

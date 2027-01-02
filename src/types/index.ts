@@ -456,10 +456,22 @@ export interface AccountingVoucher {
   createdAt: string;
 }
 
+export interface StaffAttendanceRecord {
+  id: string;
+  staffId: string;
+  staffName: string;
+  staffRole?: 'Staff' | 'Agent';
+  date: string; // YYYY-MM-DD
+  checkInTime: string; // ISO timestamp
+  status: 'Present';
+  scannedBy?: string;
+}
+
 export interface AppDatabase {
   version: number;
   admin: AdminAccount;
   staff: StaffMember[];
+  attendance?: StaffAttendanceRecord[];
   members: Member[];
   credentials: MemberCredentials[];
   savingsAccounts: SavingsAccount[];

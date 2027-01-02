@@ -6,6 +6,7 @@ import { LoginPage } from './pages/LoginPage';
 import { AdminPortal } from './pages/AdminPortal';
 import { StaffPortal } from './pages/StaffPortal';
 import { MobileBankingApp } from './pages/MobileBankingApp';
+import { AttendanceScannerPage } from './pages/AttendanceScannerPage';
 import { ProtectedRoute } from './components/common/ProtectedRoute';
 import { ToastContainer } from './components/common/ToastContainer';
 import { OfflineIndicator } from './components/common/PWAInstallButton';
@@ -57,6 +58,7 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route path="/attendancescanner" element={<AttendanceScannerPage />} />
           <Route path="/" element={<RootRedirect />} />
           <Route path="*" element={<RootRedirect />} />
         </Routes>

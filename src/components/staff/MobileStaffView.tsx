@@ -13,16 +13,18 @@ import {
   ArrowUpRight,
   ArrowLeft,
   Calendar,
+  QrCode,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useScopedDb } from '../../hooks/useScopedDb';
 import { AccountStatus, Member, PaymentMode, TransactionStatus, TransactionType } from '../../types';
-import { formatDate, formatINR, todayISO } from '../../services/format';
+import { formatDate, formatDateTime, formatINR, todayISO } from '../../services/format';
 import { computeStaffMetrics } from '../../services/staffStats';
 import { MemberAvatar, StatusText } from '../common/StatusText';
 import { ConfirmDialog, Modal } from '../common/Modal';
 import { PaymentModeSelector } from '../common/PaymentModeSelector';
 import { PrintModal, PrintPayload } from '../common/PrintModal';
+import { AttendanceQRCode } from '../common/AttendanceQRCode';
 import { AddMemberPage } from '../admin/AddMemberPage';
 
 type MobileStaffTab = 'customers' | 'collect' | 'collection' | 'add' | 'ledger';
@@ -74,6 +76,7 @@ export const MobileStaffView: React.FC = () => {
   const [collectDate, setCollectDate] = useState(todayISO());
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('Cash');
   const [remarks, setRemarks] = useState('');
+  const [qrOpen, setQrOpen] = useState(false);
 
   const todayStats = useMemo(() => {
     const today = todayISO();
@@ -292,6 +295,15 @@ export const MobileStaffView: React.FC = () => {
               Admin
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setQrOpen(true)}
+            aria-label="My Attendance QR"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium bg-white/10 hover:bg-white/20 text-white rounded-lg"
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            QR
+          </button>
           <button
             type="button"
             onClick={() => setLogoutConfirmOpen(true)}
@@ -866,6 +878,49 @@ export const MobileStaffView: React.FC = () => {
               </div>
             ))}
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={qrOpen}
+        onClose={() => setQrOpen(false)}
+        title="My Attendance QR"
+        subtitle="Show this QR at /attendancescanner to mark attendance"
+        size="sm"
+      >
+        {staffRecord ? (
+          <div className="space-y-4">
+            <AttendanceQRCode
+              staffId={staffRecord.id}
+              staffName={staffRecord.fullName}
+              staffRole={staffRecord.staffRole}
+            />
+            {(() => {
+              const todayAtt = (db.attendance ?? []).find(
+                (a) => a.staffId === staffRecord.id && a.date === todayISO()
+              );
+              return (
+                <div className="p-3 bg-[#F8F6EF] border border-[#E2DAC6] rounded text-xs space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-[#5C6B7C]">Today&apos;s Status:</span>
+                    <strong className={todayAtt ? 'text-[#166534]' : 'text-[#8C6D2E]'}>
+                      {todayAtt ? todayAtt.status : 'Not Checked In'}
+                    </strong>
+                  </div>
+                  {todayAtt && (
+                    <div className="flex justify-between">
+                      <span className="text-[#5C6B7C]">Check-in Time:</span>
+                      <strong className="font-mono text-[#172E47]">
+                        {formatDateTime(todayAtt.checkInTime)}
+                      </strong>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        ) : (
+          <p className="text-xs text-[#5C6B7C]">Staff record not found.</p>
         )}
       </Modal>
 

@@ -14,6 +14,7 @@ import {
   Trash2,
   Download,
   LogIn,
+  QrCode,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { StaffMember, StaffStatus, TransactionStatus } from '../../types';
@@ -23,6 +24,7 @@ import { MemberAvatar, StatusText } from '../common/StatusText';
 import { ConfirmDialog, Modal, PasswordConfirmDialog } from '../common/Modal';
 import { EmptyState } from '../common/EmptyState';
 import { downloadElementAsPDF, PrintableLetterhead, PrintModal, PrintPayload } from '../common/PrintModal';
+import { AttendanceQRCode } from '../common/AttendanceQRCode';
 
 export const StaffPage: React.FC = () => {
   const { db, registerStaff, updateStaff, toggleStaffStatus, deleteStaff, assignMembersToStaff, loginAsStaff, notify } = useApp();
@@ -71,6 +73,8 @@ export const StaffPage: React.FC = () => {
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [sheetStaff, setSheetStaff] = useState<StaffMember | null>(null);
   const [sheetDate, setSheetDate] = useState(todayISO());
+  const [qrStaff, setQrStaff] = useState<StaffMember | null>(null);
+  const [attDate, setAttDate] = useState(todayISO());
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const sheetPdfRef = useRef<HTMLDivElement>(null);
 
@@ -530,6 +534,15 @@ export const StaffPage: React.FC = () => {
                         </button>
                         <button
                           type="button"
+                          onClick={() => setQrStaff(s)}
+                          title="View Attendance QR"
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#172E47] hover:bg-[#F8F6EF] rounded"
+                        >
+                          <QrCode className="w-3.5 h-3.5 text-[#8C6D2E]" />
+                          QR
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => {
                             setSheetStaff(s);
                             setSheetDate(todayISO());
@@ -595,6 +608,96 @@ export const StaffPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Scanned Attendance Section */}
+      <div className="bg-white border border-[#E2DAC6] rounded-md p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-[#172E47] flex items-center gap-1.5">
+              <QrCode className="w-4 h-4 text-[#8C6D2E]" />
+              Staff &amp; Agent Attendance (QR Scans)
+            </h3>
+            <p className="text-[11px] text-[#5C6B7C]">
+              Live check-ins from /attendancescanner
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={attDate}
+              onChange={(e) => setAttDate(e.target.value)}
+              className="px-2.5 py-1.5 text-xs border border-[#D8D1C0] rounded text-[#172E47]"
+            />
+            <button
+              type="button"
+              onClick={() => navigate('/attendancescanner')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#172E47] hover:bg-[#1E3A5A] text-white rounded"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              Open Scanner
+            </button>
+          </div>
+        </div>
+        {(() => {
+          const dayAtt = (db.attendance ?? []).filter((a) => a.date === attDate);
+          if (dayAtt.length === 0) {
+            return (
+              <p className="text-xs text-[#5C6B7C] py-4 text-center">
+                No attendance scanned for {formatDate(attDate)}.
+              </p>
+            );
+          }
+          return (
+            <div className="overflow-x-auto border border-[#EFECE4] rounded">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#F8F6EF] border-b border-[#E2DAC6] text-[11px] font-semibold text-[#5C6B7C]">
+                    <th className="px-3 py-2">Staff ID</th>
+                    <th className="px-3 py-2">Name</th>
+                    <th className="px-3 py-2">Role</th>
+                    <th className="px-3 py-2">Check-in Time</th>
+                    <th className="px-3 py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFECE4]">
+                  {dayAtt.map((att) => (
+                    <tr key={att.id}>
+                      <td className="px-3 py-2 font-mono text-[#172E47]">{att.staffId}</td>
+                      <td className="px-3 py-2 font-medium text-[#172E47]">{att.staffName}</td>
+                      <td className="px-3 py-2 text-[#5C6B7C]">{att.staffRole ?? 'Staff'}</td>
+                      <td className="px-3 py-2 font-mono text-[#5C6B7C]">
+                        {formatDateTime(att.checkInTime)}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className="inline-block px-2 py-0.5 text-[10px] font-semibold bg-[#F0FDF4] text-[#166534] border border-[#BBF7D0] rounded">
+                          {att.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
+      </div>
+
+      {/* Staff Attendance QR Modal */}
+      <Modal
+        open={!!qrStaff}
+        onClose={() => setQrStaff(null)}
+        title={`Attendance QR · ${qrStaff?.fullName ?? ''}`}
+        subtitle="Scan this QR at /attendancescanner"
+        size="sm"
+      >
+        {qrStaff && (
+          <AttendanceQRCode
+            staffId={qrStaff.id}
+            staffName={qrStaff.fullName}
+            staffRole={qrStaff.staffRole}
+          />
+        )}
+      </Modal>
 
       {/* Provision Staff Modal */}
       <Modal
